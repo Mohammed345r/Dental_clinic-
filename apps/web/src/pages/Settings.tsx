@@ -24,6 +24,7 @@ export function SettingsPage() {
       <div className="grid">
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
+        <BranchesCard />
       </div>
     </>
   );
@@ -150,6 +151,52 @@ function OnlineBookingCard() {
         </div>
       </fieldset>
       <button className="btn btn-ink" style={{ alignSelf: 'flex-start' }} disabled={busy || off} onClick={save}>{t('save')}</button>
+    </section>
+  );
+}
+
+interface Branch { id: string; name: string; city: string | null; address: string | null; phone: string | null; chairs: number; is_active: boolean }
+
+/** Branch details (FR-TEN-02); address and phone go on printed documents. */
+function BranchesCard() {
+  const { t, fail, toast, reload, readOnly } = useApp();
+  const [list, setList] = useState<Branch[]>([]);
+  const [edit, setEdit] = useState<Branch | null>(null);
+  const load = () => api<Branch[]>('/clinic/branches').then(setList).catch(fail);
+  useEffect(() => { load(); }, []);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); if (!edit) return;
+    const { name, city, address, phone, chairs } = edit;
+    try {
+      await api(`/clinic/branches/${edit.id}`, { method: 'PUT', body: { name, city: city || undefined, address: address || undefined, phone: phone || undefined, chairs } });
+      toast(t('saved')); setEdit(null); load(); reload();
+    } catch (x) { fail(x); }
+  }
+  return (
+    <section className="card c12 stack" aria-labelledby="br-t">
+      <h2 className="card-t" id="br-t">{t('branchesTitle')}</h2>
+      <p className="caption muted">{t('branchesHint')}</p>
+      <div className="rows">{list.map((b) => edit?.id === b.id ? (
+        <form key={b.id} className="stack" style={{ padding: '12px 0' }} onSubmit={save}>
+          <div className="row">
+            <label className="lbl grow">{t('name')}<input className="input" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+            <label className="lbl grow">{t('city')}<input className="input" value={edit.city ?? ''} onChange={(e) => setEdit({ ...edit, city: e.target.value })} /></label>
+            <label className="lbl" style={{ width: 120 }}>{t('chairs')}<input className="input" type="number" min={0} max={100} value={edit.chairs} onChange={(e) => setEdit({ ...edit, chairs: Number(e.target.value) })} /></label>
+          </div>
+          <div className="row">
+            <label className="lbl grow">{t('branchAddress')}<input className="input" value={edit.address ?? ''} onChange={(e) => setEdit({ ...edit, address: e.target.value })} /></label>
+            <label className="lbl grow">{t('branchPhone')}<input className="input ltr" dir="ltr" type="tel" value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></label>
+          </div>
+          <div className="acts"><button type="button" className="btn btn-outline" onClick={() => setEdit(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+        </form>
+      ) : (
+        <div key={b.id}>
+          <Icon name="branches" />
+          <span className="grow"><b>{b.name}</b>
+            <span className="caption muted" style={{ display: 'block' }}>{[b.address, b.city, b.phone].filter(Boolean).join(' · ') || '—'} · {b.chairs} {t('chairs')}</span></span>
+          {!readOnly && <button className="btn btn-sm btn-outline" onClick={() => setEdit(b)}>{t('edit')}</button>}
+        </div>
+      ))}</div>
     </section>
   );
 }

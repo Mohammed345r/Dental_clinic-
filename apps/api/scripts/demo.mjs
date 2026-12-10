@@ -23,7 +23,7 @@ const { token } = await call(null, 'POST', '/auth/login', { login: 'owner@demo.l
 const me = await call(token, 'GET', '/clinic/me');
 const br = me.branch.id;
 const O = (m, p, b) => call(token, m, p, b, br);
-await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4 });
+await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4, city: 'القاهرة', address: '١٢ شارع عباس العقاد، مدينة نصر', phone: '+20 2 2401 5566' });
 
 const hours = (from, to) => ({ [br]: [0, 1, 2, 3, 4, 6].map((day) => ({ day, from, to })) });
 await O('PUT', `/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-11223', specialty: 'علاج جذور', working_hours: hours('10:00', '18:00') });
@@ -97,7 +97,15 @@ await O('POST', `/clinic/plan-items/${pv.options[0].items[0].id}/complete`, {});
 await O('POST', '/clinic/shifts/open', { opening_float: 500 });
 await O('POST', `/clinic/patients/${mona}/receipts`, { payments: [{ method: 'cash', amount: 1000 }, { method: 'card', amount: 1500, reference: '4411' }] });
 await O('POST', `/clinic/patients/${mona}/invoices`, {});
-await O('POST', `/clinic/patients/${mona}/prescriptions`, {});
+const rx = await O('POST', `/clinic/patients/${mona}/prescriptions`, {});
+await O('POST', `/clinic/prescriptions/${rx.id}/items`, { drug_id: 'paracetamol-500', dose: 'قرص واحد', frequency: 'كل 6 ساعات عند اللزوم', duration_days: 3 });
+await O('POST', `/clinic/prescriptions/${rx.id}/items`, { drug_id: 'chlorhexidine-012', dose: '15 مل مضمضة', frequency: 'مرتين في اليوم', duration_days: 7, instructions: 'متاكلش ولا تشرب نص ساعة بعدها' });
+await O('POST', `/clinic/prescriptions/${rx.id}/sign`, {});
+// A consent signed on the clinic tablet.
+const tpl = (await O('GET', '/clinic/consent-templates')).find((x) => x.procedure_category === 'surgery') ?? (await O('GET', '/clinic/consent-templates'))[0];
+const cons = await O('POST', `/clinic/patients/${mona}/consents`, { template_id: tpl.id, channel: 'tablet' });
+const INK = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="90"><path d="M10 60 C 40 10, 60 90, 90 40 S 140 20, 160 55 S 220 80, 290 30" fill="none" stroke="#111827" stroke-width="3"/></svg>').toString('base64');
+await O('POST', `/clinic/consents/${cons.id}/sign`, { signer_name: 'منى عادل', signature: INK, device: 'clinic tablet' });
 
 // Online booking open in this branch, with the default bookable services and all three dentists.
 const ob = await O('GET', '/clinic/online-booking');

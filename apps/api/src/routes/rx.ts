@@ -9,6 +9,9 @@ import { audit } from '../lib/audit.js';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js';
 import { checkDrug, isBlocking, type Drug, type MedicalItem } from '../domain/rx-rules.js';
 import { ageYears, visiblePatient } from '../services/patients.js';
+import { config } from '../config.js';
+import { enqueue } from '../services/outbox.js';
+import { consentFingerprint, maskedName, newVerifyCode, normalizeCode, rxFingerprint } from '../services/documents.js';
 
 const M = 'CLN-RX';
 
@@ -133,7 +136,10 @@ export async function rxRoutes(app: FastifyInstance) {
     const rx = await editableRx(db, ctx, rxId);
     if (rx.dentist_id !== ctx.userId) throw conflict('not_prescriber', 'Only the prescribing dentist can sign');
     if (!rx.items.length) throw badRequest('empty_rx', 'Add at least one drug');
-    await db.query(`UPDATE prescriptions SET status = 'signed', signed_at = now() WHERE id = $1`, [rxId]);
+    const signedAt = (await db.query(`UPDATE prescriptions SET status = 'signed', signed_at = date_trunc('milliseconds', now()) WHERE id = $1 RETURNING signed_at`, [rxId])).rows[0].signed_at;
+    // FR-RX-06: a code and QR on the printout; the pharmacy checks it on the public verify page.
+    const code = newVerifyCode();
+    await db.query('UPDATE prescriptions SET verify_code = $2, doc_hash = $3 WHERE id = $1', [rxId, code, rxFingerprint({ ...rx, signed_at: signedAt }, rx.items)]);
     for (const it of rx.items) {
       await db.query(
         `INSERT INTO medical_items (tenant_id, patient_id, kind, term, label, detail, source, verified_by, recorded_by)
@@ -142,10 +148,35 @@ export async function rxRoutes(app: FastifyInstance) {
     }
     await db.query(`INSERT INTO outbox (tenant_id, channel, template, recipient, payload) VALUES ($1, 'push', 'rx_signed', $2, $3)`,
       [ctx.tenantId, rx.patient_id, JSON.stringify({ prescription_id: rxId })]);
-    // TODO(FR-RX-06): PDF with QR code for WhatsApp / pharmacy.
+    const p = (await db.query('SELECT first_name, mobile, locale FROM patients WHERE id = $1', [rx.patient_id])).rows[0];
+    if (p?.mobile) {
+      await enqueue(db, { tenantId: ctx.tenantId, channel: 'whatsapp', template: 'rx_ready', recipient: p.mobile, patientId: rx.patient_id,
+        payload: { first_name: p.first_name, dentist: rx.dentist_name, link: `${config.publicWebUrl}/v/${code}`, locale: p.locale } });
+    }
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'rx.sign', entity: 'prescription', entityId: rxId,
       after: { items: rx.items.map((i: { drug_id: string }) => i.drug_id) } });
     return rxView(db, rxId);
+  }));
+
+  // Everything the printed prescription shows (FR-RX-06).
+  app.get('/prescriptions/:rxId/document', clinic({ module: M }, async (db, ctx, req) => {
+    const { rxId } = req.params as { rxId: string };
+    const rx = await rxView(db, rxId);
+    await visiblePatient(db, ctx, rx.patient_id);
+    return { ...(await letterhead(db, rx.patient_id, rx.branch_id, rx.dentist_id)), kind: 'rx', id: rx.id, status: rx.status,
+      issued_at: rx.signed_at ?? rx.created_at, verify_code: rx.verify_code, doc_hash: rx.doc_hash, items: rx.items };
+  }));
+
+  app.get('/consents/:consentId/document', clinic({ module: M }, async (db, ctx, req) => {
+    const { consentId } = req.params as { consentId: string };
+    const c = (await db.query(
+      `SELECT c.*, t.title_ar, t.title_en, u.name AS created_by_name FROM consents c
+         JOIN consent_templates t ON t.id = c.template_id JOIN users u ON u.id = c.created_by WHERE c.id = $1`, [consentId])).rows[0];
+    if (!c) throw notFound('Consent not found');
+    await visiblePatient(db, ctx, c.patient_id);
+    return { ...(await letterhead(db, c.patient_id, ctx.branchId, null)), kind: 'consent', id: c.id, status: c.signed_at ? 'signed' : 'draft',
+      issued_at: c.signed_at ?? c.created_at, verify_code: c.verify_code, doc_hash: c.doc_hash, title_ar: c.title_ar, title_en: c.title_en,
+      locale: c.locale, body: c.body, signer_name: c.signer_name, signature: c.signature, device: c.device, witness: c.created_by_name };
   }));
 
   // ── E-consent (FR-RX-07/08)
@@ -192,13 +223,15 @@ export async function rxRoutes(app: FastifyInstance) {
   }));
 }
 
-async function signConsent(db: Db, c: { id: string; tenant_id: string; signed_at: unknown }, b: { signer_name: string; signature: string; device: string },
+async function signConsent(db: Db, c: { id: string; tenant_id: string; patient_id: string; body: string; signed_at: unknown }, b: { signer_name: string; signature: string; device: string },
   actor: { actorKind: 'user' | 'patient'; actorId: string | null }) {
   if (c.signed_at) throw conflict('already_signed', 'This consent is already signed');
-  // TODO: render the signed PDF into the object store; the row keeps signer, time and device (FR-RX-08).
+  // FR-RX-08: the row keeps signer, time and device; the printout carries a code and the fingerprint of what was signed.
   const row = (await db.query(
-    `UPDATE consents SET signed_at = now(), signer_name = $2, signature = $3, device = $4, link_token = NULL WHERE id = $1
-     RETURNING id, signed_at, signer_name, device`, [c.id, b.signer_name, b.signature, b.device])).rows[0];
+    `UPDATE consents SET signed_at = date_trunc('milliseconds', now()), signer_name = $2, signature = $3, device = $4, link_token = NULL, verify_code = $5
+      WHERE id = $1 RETURNING id, signed_at, signer_name, device, verify_code`, [c.id, b.signer_name, b.signature, b.device, newVerifyCode()])).rows[0];
+  await db.query('UPDATE consents SET doc_hash = $2 WHERE id = $1',
+    [c.id, consentFingerprint({ ...c, signer_name: b.signer_name, signature: b.signature, signed_at: row.signed_at })]);
   await audit(db, { tenantId: c.tenant_id, ...actor, action: 'consent.sign', entity: 'consent', entityId: c.id, after: { signer_name: b.signer_name, device: b.device } });
   return row;
 }
@@ -223,6 +256,62 @@ export async function publicConsentRoutes(app: FastifyInstance) {
       const c = (await db.query('SELECT * FROM consents WHERE link_token = $1', [token])).rows[0];
       if (!c) throw notFound('This link is not valid or was already used');
       return signConsent(db, c, b, { actorKind: 'patient', actorId: c.patient_id });
+    });
+  });
+}
+
+/** Clinic, branch, dentist and patient lines at the top of a printed document. */
+async function letterhead(db: Db, patientId: string, branchId: string, dentistId: string | null) {
+  const r = (await db.query(
+    `SELECT t.name AS clinic, b.name AS branch, b.city, b.address, b.phone,
+            p.first_name, p.last_name, p.record_no, p.birth_date, p.sex
+       FROM patients p, branches b JOIN tenants t ON t.id = b.tenant_id WHERE p.id = $1 AND b.id = $2`, [patientId, branchId])).rows[0];
+  const d = dentistId ? (await db.query(
+    `SELECT u.name, dp.specialty, dp.license_number FROM users u LEFT JOIN dentist_profiles dp ON dp.user_id = u.id WHERE u.id = $1`, [dentistId])).rows[0] : null;
+  return {
+    clinic: r.clinic, branch: { name: r.branch, city: r.city, address: r.address, phone: r.phone },
+    dentist: d ? { name: d.name, specialty: d.specialty, license_number: d.license_number } : null,
+    patient: { name: `${r.first_name} ${r.last_name}`, record_no: r.record_no, age: ageYears(r.birth_date), sex: r.sex },
+    verify_url_base: `${config.publicWebUrl}/v/`,
+  };
+}
+
+/** Anyone holding the code (a pharmacist, an insurer) can check the document is real and unchanged (FR-RX-06/08). */
+export async function verifyRoutes(app: FastifyInstance) {
+  app.get('/verify/:code', async (req) => {
+    const code = normalizeCode((req.params as { code: string }).code);
+    if (!code) throw notFound('No document has this code');
+    return withPlatform(async (db) => {
+      const rx = (await db.query(
+        `SELECT r.id, r.status, r.signed_at, r.doc_hash, r.patient_id, r.dentist_id, t.name AS clinic, b.name AS branch, b.city,
+                u.name AS dentist, dp.license_number, p.first_name, p.last_name
+           FROM prescriptions r JOIN tenants t ON t.id = r.tenant_id JOIN branches b ON b.id = r.branch_id JOIN users u ON u.id = r.dentist_id
+           LEFT JOIN dentist_profiles dp ON dp.user_id = r.dentist_id JOIN patients p ON p.id = r.patient_id
+          WHERE r.verify_code = $1`, [code])).rows[0];
+      if (rx) {
+        const items = (await db.query(
+          `SELECT i.drug_id, i.dose, i.frequency, i.duration_days, i.instructions, d.name_en, d.name_ar, d.form, d.strength
+             FROM prescription_items i JOIN drugs d ON d.id = i.drug_id WHERE i.prescription_id = $1 ORDER BY d.name_en`, [rx.id])).rows;
+        const intact = rx.doc_hash === rxFingerprint(rx, items);
+        return {
+          kind: 'rx', code, valid: rx.status === 'signed' && intact, status: rx.status, intact,
+          clinic: rx.clinic, branch: rx.branch, city: rx.city, dentist: rx.dentist, license_number: rx.license_number,
+          patient: maskedName(rx.first_name, rx.last_name), issued_at: rx.signed_at, fingerprint: rx.doc_hash?.slice(0, 16),
+          items: items.map(({ drug_id: _d, ...i }) => i),
+        };
+      }
+      const c = (await db.query(
+        `SELECT c.id, c.patient_id, c.body, c.signer_name, c.signed_at, c.signature, c.doc_hash, c.device, ct.title_ar, ct.title_en,
+                t.name AS clinic, p.first_name, p.last_name
+           FROM consents c JOIN consent_templates ct ON ct.id = c.template_id JOIN tenants t ON t.id = c.tenant_id JOIN patients p ON p.id = c.patient_id
+          WHERE c.verify_code = $1 AND c.signed_at IS NOT NULL`, [code])).rows[0];
+      if (!c) throw notFound('No document has this code');
+      const intact = c.doc_hash === consentFingerprint(c);
+      // The consent text and signature stay in the clinic; the page only confirms who signed what, and when.
+      return {
+        kind: 'consent', code, valid: intact, status: 'signed', intact, clinic: c.clinic, title_ar: c.title_ar, title_en: c.title_en,
+        patient: maskedName(c.first_name, c.last_name), signer: c.signer_name, issued_at: c.signed_at, device: c.device, fingerprint: c.doc_hash?.slice(0, 16),
+      };
     });
   });
 }

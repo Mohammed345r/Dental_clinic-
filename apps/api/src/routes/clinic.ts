@@ -290,14 +290,14 @@ export async function clinicRoutes(app: FastifyInstance) {
 
   // ── Branches (FR-TEN-02), limited by the package (FR-SUB-04)
   app.get('/branches', clinic({}, async (db, ctx) =>
-    (await db.query('SELECT id, name, city, chairs, is_active FROM branches WHERE id = ANY($1::uuid[]) OR $2 ORDER BY created_at', [ctx.visibleBranchIds, ctx.isOwner])).rows));
+    (await db.query('SELECT id, name, city, address, phone, chairs, is_active FROM branches WHERE id = ANY($1::uuid[]) OR $2 ORDER BY created_at', [ctx.visibleBranchIds, ctx.isOwner])).rows));
 
-  const branchBody = z.object({ name: z.string().min(1).max(80), city: z.string().max(80).optional(), chairs: z.number().int().min(0).max(100).default(1) });
+  const branchBody = z.object({ name: z.string().min(1).max(80), city: z.string().max(80).optional(), address: z.string().max(200).optional(), phone: z.string().max(30).optional(), chairs: z.number().int().min(0).max(100).default(1) });
   app.post('/branches', clinic({ ownerOnly: true }, async (db, ctx, req, reply) => {
     const b = branchBody.parse(req.body);
     await assertWithinLimit(db, ctx.tenantId, ctx.ent.limits, 'branches');
     await assertWithinLimit(db, ctx.tenantId, ctx.ent.limits, 'chairs', b.chairs);
-    const row = (await db.query('INSERT INTO branches (tenant_id, name, city, chairs) VALUES ($1,$2,$3,$4) RETURNING *', [ctx.tenantId, b.name, b.city ?? null, b.chairs])).rows[0];
+    const row = (await db.query('INSERT INTO branches (tenant_id, name, city, address, phone, chairs) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [ctx.tenantId, b.name, b.city ?? null, b.address || null, b.phone || null, b.chairs])).rows[0];
     const ownerRole = (await db.query('SELECT id FROM roles WHERE is_owner')).rows[0].id;
     await db.query(`INSERT INTO user_branch_roles (user_id, tenant_id, branch_id, role_id)
                     SELECT id, tenant_id, $1, $2 FROM users WHERE is_owner AND is_active`, [row.id, ownerRole]);
@@ -313,7 +313,7 @@ export async function clinicRoutes(app: FastifyInstance) {
     const before = (await db.query('SELECT * FROM branches WHERE id = $1', [id])).rows[0];
     if (!before) throw notFound('Branch not found');
     if (b.chairs > before.chairs) await assertWithinLimit(db, ctx.tenantId, ctx.ent.limits, 'chairs', b.chairs - before.chairs);
-    const after = (await db.query('UPDATE branches SET name = $2, city = $3, chairs = $4 WHERE id = $1 RETURNING *', [id, b.name, b.city ?? null, b.chairs])).rows[0];
+    const after = (await db.query('UPDATE branches SET name = $2, city = $3, chairs = $4, address = $5, phone = $6 WHERE id = $1 RETURNING *', [id, b.name, b.city ?? null, b.chairs, b.address || null, b.phone || null])).rows[0];
     await audit(db, { ...actor(ctx), action: 'branch.update', entity: 'branch', entityId: id, before, after });
     return after;
   }));

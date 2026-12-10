@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { client, makeApp, signupClinic, staff } from './helpers.js';
-import { withTenant } from '../src/db/tx.js';
+import { withPlatform, withTenant } from '../src/db/tx.js';
 import { pool } from '../src/db/pool.js';
 
 let app: FastifyInstance;
@@ -249,6 +249,41 @@ describe('e-prescribing & consent (5.5)', () => {
     const list = (await owner.get(`/v1/clinic/patients/${patient.id}/consents`)).body;
     expect(list[0]).toMatchObject({ id: c.id, signer_name: 'Mona Adel', by_link: false });
     expect(list[0].signed_at).toBeTruthy();
+
+    // The printout's code confirms who signed, without showing the consent text (FR-RX-08).
+    const doc = (await owner.get(`/v1/clinic/consents/${c.id}/document`)).body;
+    expect(doc).toMatchObject({ kind: 'consent', status: 'signed', signer_name: 'Mona Adel', patient: { name: 'Mona Adel' } });
+    const v = (await pub.get(`/v1/public/verify/${doc.verify_code.toLowerCase().replace('-', '')}`)).body;
+    expect(v).toMatchObject({ kind: 'consent', valid: true, signer: 'Mona Adel', patient: 'Mona A.' });
+    expect(v.body).toBeUndefined();
+    expect(v.signature).toBeUndefined();
+  });
+
+  it('a signed prescription carries a code the pharmacy can check; any later change shows (FR-RX-06)', async () => {
+    const { owner, patient } = await clinicWithDentist();
+    const rx = (await owner.post(`/v1/clinic/patients/${patient.id}/prescriptions`, {})).body;
+    await owner.post(`/v1/clinic/prescriptions/${rx.id}/items`, { drug_id: 'paracetamol-500', dose: '1 tab', frequency: 'every 6 hours', duration_days: 3 });
+    expect((await owner.get(`/v1/clinic/prescriptions/${rx.id}/document`)).body.verify_code).toBeNull();
+    await owner.post(`/v1/clinic/prescriptions/${rx.id}/sign`);
+    const doc = (await owner.get(`/v1/clinic/prescriptions/${rx.id}/document`)).body;
+    expect(doc.verify_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
+    expect(doc).toMatchObject({ kind: 'rx', status: 'signed', items: [expect.objectContaining({ drug_id: 'paracetamol-500' })] });
+    expect(doc.verify_url_base).toMatch(/\/v\/$/);
+
+    const pub = client(app);
+    const v = (await pub.get(`/v1/public/verify/${doc.verify_code}`)).body;
+    expect(v).toMatchObject({ kind: 'rx', valid: true, intact: true, patient: 'Mona A.', items: [expect.objectContaining({ dose: '1 tab', duration_days: 3 })] });
+    expect(v.patient_id).toBeUndefined();
+    expect((await pub.get('/v1/public/verify/AAAAA-AAAAA')).status).toBe(404);
+    expect((await pub.get('/v1/public/verify/nonsense')).status).toBe(404);
+
+    // Someone edits the dose behind the app's back: the page stops vouching for it.
+    await withPlatform((db) => db.query(`UPDATE prescription_items SET duration_days = 30 WHERE prescription_id = $1`, [rx.id]));
+    expect((await pub.get(`/v1/public/verify/${doc.verify_code}`)).body).toMatchObject({ valid: false, intact: false });
+
+    // The patient gets the link on WhatsApp.
+    const msgs = await withPlatform(async (db) => (await db.query(`SELECT payload FROM outbox WHERE template = 'rx_ready' AND patient_id = $1`, [patient.id])).rows);
+    expect(msgs[0].payload.link).toContain(`/v/${doc.verify_code}`);
   });
 });
 

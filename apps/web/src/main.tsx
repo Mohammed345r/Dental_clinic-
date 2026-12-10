@@ -16,21 +16,26 @@ import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
-import { BookingPage, VisitReplyPage } from './pages/Public';
+import { BookingPage, ConsentSignPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { PrintPage } from './pages/Print';
 
 function Routed() {
   const { me } = useApp();
   const { pathname } = useLocation();
   // Patient-facing pages need no sign-in.
-  if (/^\/(book|r)\//.test(pathname)) {
+  if (/^\/(book|r|v|consent)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
         <Route path="/r/:token" element={<VisitReplyPage />} />
+        <Route path="/v/:code?" element={<VerifyPage />} />
+        <Route path="/consent/:token" element={<ConsentSignPage />} />
       </Routes>
     );
   }
   if (!me) return <LoginPage />;
+  // Printouts take the whole page, without the side menu.
+  if (pathname.startsWith('/print/')) return <Routes><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>;
   return (
     <Shell>
       <Routes>

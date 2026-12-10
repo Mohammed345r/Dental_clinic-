@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../app-context';
 import { fmtMoney, fmtTime, minutesIn, ymdIn, type Key, type Locale } from '../i18n';
 import { Icon, LogoMark } from '../icons';
 import { errorText } from '../i18n-errors';
+import { SignaturePad } from '../ui';
 
 interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | number | null }
 interface Branch { id: string; name: string; city: string | null; timezone: string; horizon_days: number; deposit: { amount: number } | null; services: Service[]; dentists: { id: string; name: string; specialty: string | null }[] }
@@ -270,6 +271,109 @@ export function VisitReplyPage() {
       {!msg && v.status === 'cancelled' && <div className="banner danger">{t('visitCancelled')}</div>}
       {err && <div className="banner danger" role="alert">{err}</div>}
       {open && <button className="btn btn-outline danger-t" disabled={busy} onClick={() => act('cancel')}>{t('cancelVisit')}</button>}
+    </PublicFrame>
+  );
+}
+
+interface Verified {
+  kind: 'rx' | 'consent'; code: string; valid: boolean; intact: boolean; status: string; clinic: string; patient: string; issued_at: string;
+  fingerprint: string | null; branch?: string; city?: string | null; dentist?: string; license_number?: string | null;
+  items?: { name_en: string; name_ar: string; form: string; strength: string; dose: string; frequency: string; duration_days: number; instructions: string | null }[];
+  title_ar?: string; title_en?: string; signer?: string; device?: string | null;
+}
+
+/** FR-RX-06/08: a pharmacist or insurer checks a printed document by its QR or code. Shows only what is needed to match it. */
+export function VerifyPage() {
+  const { code: param = '' } = useParams();
+  const { t, locale } = useApp();
+  const nav = useNavigate();
+  const [code, setCode] = useState(param);
+  const [v, setV] = useState<Verified | null>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    setV(null); setMissing(false); setCode(param);
+    if (param) api<Verified>(`/public/verify/${encodeURIComponent(param)}`).then(setV).catch(() => setMissing(true));
+  }, [param]);
+  const when = (iso: string) => new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { dateStyle: 'long', timeStyle: 'short' });
+
+  return (
+    <PublicFrame title={t('verifyTitle')}>
+      <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (code.trim()) nav(`/v/${code.trim().toUpperCase()}`); }}>
+        <label className="lbl">{t('verifyCode')}
+          <div className="row"><input className="input grow ltr" dir="ltr" placeholder="XXXXX-XXXXX" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} />
+            <button className="btn btn-ink">{t('verifyCheck')}</button></div>
+        </label>
+      </form>
+      {missing && <div className="verify-mark bad" role="alert"><Icon name="security" size="lg" />{t('verifyNotFound')}</div>}
+      {v && (
+        <>
+          <div className={`verify-mark ${v.valid ? 'ok' : 'bad'}`} role="status">
+            <Icon name="security" size="lg" />
+            <span>{v.valid ? t(v.kind === 'rx' ? 'verifyRxOk' : 'verifyConsentOk') : !v.intact ? t('verifyChanged') : t('verifyCancelled')}</span>
+          </div>
+          <section className="card stack">
+            <div className="rows small">
+              <div><span className="grow muted">{t('verifyClinic')}</span><b>{v.clinic}{v.branch ? ` · ${v.branch}` : ''}</b></div>
+              {v.dentist && <div><span className="grow muted">{t('dentist')}</span><b>{v.dentist}{v.license_number ? <> · <bdi dir="ltr">{v.license_number}</bdi></> : null}</b></div>}
+              <div><span className="grow muted">{t('patient')}</span><b>{v.patient}</b></div>
+              {v.signer && <div><span className="grow muted">{t('signerName')}</span><b>{v.signer}</b></div>}
+              <div><span className="grow muted">{t(v.kind === 'rx' ? 'verifyIssued' : 'verifySigned')}</span><b>{when(v.issued_at)}</b></div>
+              <div><span className="grow muted">{t('verifyCode')}</span><b dir="ltr">{v.code}</b></div>
+            </div>
+            {v.kind === 'consent' && <h2 className="card-t">{locale === 'ar' ? v.title_ar : v.title_en}</h2>}
+            {v.items && (
+              <ol className="stack" style={{ margin: 0, paddingInlineStart: 20, gap: 10 }}>{v.items.map((it, i) => (
+                <li key={i}><b dir="ltr">{it.name_en}</b> <span className="muted small" dir="ltr">{it.strength} · {it.form}</span>
+                  {locale === 'ar' && <div className="small muted">{it.name_ar}</div>}
+                  <div className="small">{it.dose} · {it.frequency} · {it.duration_days} {t('dayUnit')}{it.instructions ? ` · ${it.instructions}` : ''}</div></li>
+              ))}</ol>
+            )}
+            {v.kind === 'consent' && <p className="caption muted">{t('verifyConsentPrivate')}</p>}
+          </section>
+        </>
+      )}
+    </PublicFrame>
+  );
+}
+
+interface PublicConsent { id: string; body: string; locale: Locale; title_ar: string; title_en: string; clinic: string }
+
+/** FR-RX-08: the patient reads and signs on their own phone through the link sent on WhatsApp. */
+export function ConsentSignPage() {
+  const { token = '' } = useParams();
+  const { t, locale } = useApp();
+  const [c, setC] = useState<PublicConsent | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [name, setName] = useState('');
+  const [sig, setSig] = useState<string | null>(null);
+  const [done, setDone] = useState<{ verify_code: string } | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<PublicConsent>(`/public/consents/${token}`).then(setC).catch(() => setMissing(true)); }, [token]);
+
+  if (done) return (
+    <PublicFrame title={c?.clinic ?? 'HOLOOL Dental'}>
+      <div className="verify-mark ok" role="status"><Icon name="security" size="lg" />{t('consentThanks')}</div>
+      <p className="small">{t('consentKeep')} <Link to={`/v/${done.verify_code}`} dir="ltr">{done.verify_code}</Link></p>
+    </PublicFrame>
+  );
+  if (missing) return <PublicFrame title="HOLOOL Dental"><div className="card empty"><p>{t('consentLinkUsed')}</p></div></PublicFrame>;
+  if (!c) return null;
+  return (
+    <PublicFrame title={c.clinic}>
+      <form className="card stack" onSubmit={async (e) => {
+        e.preventDefault(); if (!sig) return;
+        setBusy(true); setErr('');
+        try { setDone(await api<{ verify_code: string }>(`/public/consents/${token}/sign`, { method: 'POST', body: { signer_name: name, signature: sig, device: navigator.userAgent.slice(0, 200) } })); }
+        catch (x) { setErr(x instanceof ApiError ? errorText(x, locale) : t('error')); } finally { setBusy(false); }
+      }}>
+        <h1 className="card-t" dir={c.locale === 'ar' ? 'rtl' : 'ltr'}>{c.locale === 'ar' ? c.title_ar : c.title_en}</h1>
+        <div className="small" dir={c.locale === 'ar' ? 'rtl' : 'ltr'} style={{ whiteSpace: 'pre-wrap', background: 'var(--brand-tint)', padding: 12, borderRadius: 'var(--radius-md)' }}>{c.body}</div>
+        <label className="lbl">{t('signerName')}<input className="input" required minLength={2} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <SignaturePad onChange={setSig} />
+        {err && <div className="banner danger" role="alert">{err}</div>}
+        <button className="btn btn-ink" disabled={!sig || busy}>{t('consentAgree')}</button>
+      </form>
     </PublicFrame>
   );
 }

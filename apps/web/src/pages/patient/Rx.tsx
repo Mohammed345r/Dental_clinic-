@@ -44,6 +44,7 @@ export function RxTab({ patient, onChange }: { patient: Patient; onChange: () =>
               <h2 className="card-t">{rx.dentist_name}</h2>
               <span className={`chip ${rx.status === 'signed' ? 'chip-mint' : ''}`}>{t(`rs_${rx.status}` as Key)}</span>
               <span className="caption muted">{fmtDate(rx.signed_at ?? rx.created_at, locale)}</span>
+              {rx.status === 'signed' && <a className="btn btn-sm btn-outline" href={`/print/rx/${rx.id}`} target="_blank" rel="noopener">{t('print')}</a>}
               {!readOnly && rx.status === 'draft' && rx.dentist_id === me!.user.id &&
                 <button className="btn btn-sm btn-ink" disabled={!rx.items.length} onClick={() => sign(rx)}>{t('sign')}</button>}
             </div>
@@ -184,7 +185,7 @@ function Consents({ patient }: { patient: Patient }) {
           <div key={c.id}>
             <div className="grow"><b>{title(c)}</b>
               <div className="caption muted">{c.signed_at ? `${c.signer_name} · ${fmtDate(c.signed_at, locale)}` : fmtDate(c.created_at, locale)}</div></div>
-            {c.signed_at ? <span className="chip chip-mint">{t('signed')}</span>
+            {c.signed_at ? <><span className="chip chip-mint">{t('signed')}</span><a className="btn btn-sm btn-outline" href={`/print/consent/${c.id}`} target="_blank" rel="noopener">{t('print')}</a></>
               : !readOnly ? <button className="btn btn-sm btn-outline" onClick={() => setSigning(c)}>{t('onTablet')}</button>
               : <span className="chip chip-warning">{t('awaitingSignature')}</span>}
           </div>

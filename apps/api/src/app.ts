@@ -12,7 +12,7 @@ import { patientFileRoutes } from './routes/patient-file.js';
 import { scheduleRoutes } from './routes/schedule.js';
 import { planRoutes } from './routes/plans.js';
 import { billingRoutes } from './routes/billing.js';
-import { publicConsentRoutes, rxRoutes } from './routes/rx.js';
+import { publicConsentRoutes, rxRoutes, verifyRoutes } from './routes/rx.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { walletRoutes } from './routes/wallet.js';
 import { inventoryRoutes } from './routes/inventory.js';
@@ -48,6 +48,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(billingRoutes, { prefix: '/v1/clinic' });
   await app.register(rxRoutes, { prefix: '/v1/clinic' });
   await app.register(publicConsentRoutes, { prefix: '/v1/public' });
+  await app.register(verifyRoutes, { prefix: '/v1/public' });
   await app.register(replyRoutes, { prefix: '/v1/public' });
   await app.register(bookingRoutes, { prefix: '/v1/public' });
   await app.register(hookRoutes, { prefix: '/v1/hooks' });

@@ -32,6 +32,10 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `${s(p.first_name)}، فات ${s(p.months)} شهور على آخر ${s(p.procedure)} في ${s(p.clinic)}. احجز الكشف الدوري: ${s(p.book_link)}`,
     en: (p) => `${s(p.first_name)}, it has been ${s(p.months)} months since your last ${s(p.procedure)} at ${s(p.clinic)}. Book your check-up: ${s(p.book_link)}`,
   },
+  rx_ready: {
+    ar: (p) => `${s(p.first_name)}، الروشتة بتاعتك من ${s(p.dentist)} جاهزة. وريها للصيدلية من اللينك ده: ${s(p.link)}`,
+    en: (p) => `${s(p.first_name)}, your prescription from ${s(p.dentist)} is ready. Show it at the pharmacy: ${s(p.link)}`,
+  },
   consent_link: {
     ar: (p) => `من فضلك اقرا ووقّع الإقرار: ${s(p.link)}`,
     en: (p) => `Please read and sign your consent form: ${s(p.link)}`,
