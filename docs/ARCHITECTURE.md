@@ -93,7 +93,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | Done (§23–§24); PRD-ORTHO, PRD-IMPLANT and PRD-ENDO need imaging models and are not built |
-| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. **6b done** (§26): omnichannel inbox, ambient coaching. **6c-1 done** (§27): supplies marketplace. 6c-2 (open API, app marketplace) in progress |
+| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. **6b done** (§26): omnichannel inbox, ambient coaching. **6c done** (§27, §28): supplies marketplace; open API with OAuth 2.0, webhooks and the app marketplace. **All phases done** |
 
 ## 10. Business decisions
 
@@ -533,6 +533,8 @@ Migration `020_lab_workspace.sql`. Rules: `domain/lab.ts`. Case logic: `services
 - Accepted against declined visits (plan outcome within 30 days) show which themes differ.
 - The owner can backfill reviews for earlier signed visits.
 
+**Fixed on the way.** The offline prefetch of today's patient files asked for every section, including billing a dentist isn't granted. It now asks only for the sections the role opens.
+
 ## 27. Phase 6c-1: supplies marketplace and delivery (OPS-MKT, GTM-SUPPLY; FRD §12.4, §14.4)
 **Catalog (FR-MKT-01).** Platform tables, not per clinic: `supply_vendors` (HOLOOL or an approved distributor, one currency each, delivery days and fee, minimum order) and `supply_products` (per supplier: SKU, category, stock unit, units per pack, pack price). The Admin edits both in the console. A clinic sees active suppliers in its subscription currency. The seed holds HOLOOL in every currency and two Egyptian distributors, with the starter stock SKUs.
 
@@ -554,4 +556,30 @@ Migration `020_lab_workspace.sql`. Rules: `domain/lab.ts`. Case logic: `services
 
 **Bundle (FR-SUP-01).** The `supplies_credit` package limit is a monthly credit. The `EXTRA-SUPPLY-1000` add-on raises it; the ADDON-SUPPLY add-on (module GTM-SUPPLY) makes delivery free. The Group package includes 2,000 a month. Credit is used on approval, oldest orders first.
 
-**Fixed on the way.** The offline prefetch of today's patient files asked for every section, including billing a dentist isn't granted. It now asks only for the sections the role opens.
+## 28. Phase 6c-2: open API and app marketplace (PLT-API; FRD §13.3, FR-API-01/02)
+**Apps.** `api_apps` is a platform table. The Admin registers an app (developer, category, redirect URIs, the scopes it may ask for, an optional webhook URL). The client secret is shown once and only its SHA-256 is kept; it can be rotated. The webhook secret is shown at registration. Status: draft → certified → suspended. Clinics see and can install certified apps only. Narrowing an app's scopes narrows every installation at once.
+
+**Scopes.** `patients.read`, `patients.write`, `appointments.read`, `invoices.read`, `clinical.read`. Nothing reaches medical history, users, roles or the subscription.
+
+**OAuth 2.0 (authorization code, RFC 6749 + PKCE S256).**
+- The app sends the owner to `/oauth/authorize` in the clinic web app. The consent screen shows the app, what each scope means in plain words, and the events it will hear about. Only the owner can allow.
+- Allowing installs the app (`app_installations`, one active per clinic and app; allowing again replaces the grant) and returns a one-time code, valid 10 minutes, to the registered redirect URI with `state`. Denying returns `error=access_denied`.
+- `POST /v1/oauth/token` swaps the code for an access token (1 hour) and a refresh token (30 days, rotated on every use). Client auth is in the body or HTTP Basic. Errors follow the RFC shape. `POST /v1/oauth/revoke` ends a token.
+- Tokens are stored hashed (`oauth_tokens`). Removing the app revokes all of them and drops pending events.
+
+**The API (`/v1/open`).** The `openApi(scope)` guard finds the token, checks that the installation is active, the app certified, the clinic has PLT-API and is not locked, and that the scope was granted (`insufficient_scope`). It then runs the handler under the clinic's RLS context, like a staff request, and counts usage on the installation.
+- Endpoints: `/me`, patients (list, get, create), appointments (by range, at most 93 days), invoices with lines, and a patient's signed clinical notes and procedures. Lists use cursor paging (`data`, `has_more`, `next_cursor`).
+- Limit: 600 requests a minute per token; the token endpoint 60 a minute per IP.
+- `/v1/open/openapi.json` is the OpenAPI 3.1 description, and `/developers` renders it.
+
+**Webhooks.** Every change is already audited, so `audit()` also maps the action to an event (`patient.created`, `appointment.status_changed`, `invoice.issued`, `payment.received`, `clinical.note_signed`, …). It queues a `webhook_deliveries` row for each active installation of a certified app that has a webhook URL and the event's scope.
+- The worker posts the JSON with `x-holool-event`, `x-holool-delivery` and `x-holool-signature: t=<unix>,v1=<HMAC-SHA256 of "t.body">`.
+- On a non-2xx answer it retries with backoff up to 8 times, then marks the delivery failed.
+- In development, `POST /v1/dev/webhook-sink` answers 204 for testing; it is not registered in production.
+
+**Clinic screens.**
+- "Connected apps" (PLT-API) lists installed apps: what each reaches, requests, events delivered or failed, who installed it, last use. It also shows the delivery log and has remove.
+- The marketplace tab lists certified apps. Everyone with the module sees the page; only the owner installs or removes.
+- The Admin console has "API apps": register, edit, certify/suspend, new secret.
+
+**Packages.** PLT-API is in Pro and Group.

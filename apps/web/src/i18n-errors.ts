@@ -123,6 +123,11 @@ export const ERRORS_AR: Record<string, string> = {
   product_required: 'اختار المنتج اللي هيتطلب',
   invalid_product: 'المنتج ده مش متاح',
   bad_transition: 'الحالة دي مينفعش تيجي بعد الحالية',
+  invalid_redirect_uri: 'عنوان الرجوع ده مش مسجّل للتطبيق',
+  invalid_scope: 'التطبيق طالب صلاحية مش مسموحله بيها',
+  insufficient_scope: 'التطبيق ماخدش الصلاحية دي',
+  range_too_long: 'الفترة طويلة، أقصى حاجة 93 يوم',
+  patient_exists: 'فيه مريض متسجّل بنفس الموبايل',
 };
 
 /** The message to show for a failed request, in the user's language. */

@@ -50,6 +50,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/insights', label: 'insights', icon: 'reports', show: can('BI-KPI') || can('BI-GROUP') || (owner && can('BI-FCST')) },
     { to: '/reports', label: 'reports', icon: 'clinical-records', show: can('IMG-QC') },
     { to: '/coaching', label: 'coaching', icon: 'ai-spark', show: can('LOY-COACH') },
+    { to: '/apps', label: 'apps', icon: 'link', show: can('PLT-API') },
   ];
   const ownerNav: NavItem[] = [
     { to: '/settings', label: 'settings', icon: 'settings', show: owner && !partner },

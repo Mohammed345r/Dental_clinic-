@@ -33,7 +33,7 @@ export const SAMPLE_PACKAGES = [
     segment: 'Growing clinic', trial: 14, prices: price(3500, 550, 550, 150),
     limits: { branches: 3, staff_users: 30, chairs: 12, active_patients: 15000, storage_gb: 250, ai_scribe_minutes: 1500, ai_designs: 50, smile_simulations: 200, messages: 5000 },
     modules: [...core('clinic'), 'CLN-PERIO', 'CLN-SPEC', 'CLN-SCRIBE', 'CLN-REF', 'IMG-BRIDGE', 'IMG-SCAN', 'IMG-QC', 'TPL-PVIEW', 'TPL-SMILE', 'TPL-EDU', 'TPL-PAY',
-      'PRD-CARIES', 'PRD-PERIO', 'BI-KPI', 'BI-HUDDLE', 'BI-MISSED', 'RCM-ELIG', 'RCM-SCRUB', 'LOY-INBOX', 'LOY-COACH', 'LOY-WALLET', 'LOY-FAMILY', 'LOY-REFER', 'LAB-WS', 'LAB-FLOW', 'LAB-COMMS', 'LAB-PARTNER', 'OPS-MKT'],
+      'PRD-CARIES', 'PRD-PERIO', 'BI-KPI', 'BI-HUDDLE', 'BI-MISSED', 'RCM-ELIG', 'RCM-SCRUB', 'LOY-INBOX', 'LOY-COACH', 'LOY-WALLET', 'LOY-FAMILY', 'LOY-REFER', 'LAB-WS', 'LAB-FLOW', 'LAB-COMMS', 'LAB-PARTNER', 'OPS-MKT', 'PLT-API'],
   },
   {
     slug: 'group', audience: 'clinic' as const, recommended: false, order: 3,

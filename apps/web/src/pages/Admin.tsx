@@ -7,6 +7,7 @@ import { fmtDate, fmtMoney, type Key } from '../i18n';
 import { errorText } from '../i18n-errors';
 import { Icon, LogoMark } from '../icons';
 import { Dialog, PageTop } from '../Shell';
+import { scopeKey } from './Apps';
 
 const TOKEN = 'holool.admin.token';
 let adminToken: string | null = localStorage.getItem(TOKEN);
@@ -43,7 +44,7 @@ export function AdminApp() {
   useEffect(() => { const h = () => setSignedIn(false); window.addEventListener('holool:admin-out', h); return () => window.removeEventListener('holool:admin-out', h); }, []);
   if (!signedIn) return <AdminLogin onIn={() => setSignedIn(true)} />;
   const nav: [string, Key, string][] = [['clinics', 'ad_clinics', 'clinic'], ['packages', 'ad_packages', 'payments'], ['addons', 'ad_addons', 'supplies'],
-    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['models', 'adm_models', 'ai-spark'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['supplies', 'ad_supplies', 'supplies'], ['settings', 'settings', 'settings']];
+    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['models', 'adm_models', 'ai-spark'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['supplies', 'ad_supplies', 'supplies'], ['apps', 'ad_apps', 'link'], ['settings', 'settings', 'settings']];
   return (
     <div className="app">
       <aside className="rail" aria-label={t('adminConsole')}>
@@ -67,6 +68,7 @@ export function AdminApp() {
           <Route path="devices" element={<Devices />} />
           <Route path="leads" element={<Leads />} />
           <Route path="supplies" element={<AdminSupplies />} />
+          <Route path="apps" element={<AdminApps />} />
           <Route path="settings" element={<PlatformSettings />} />
           <Route path="*" element={<Navigate to="/admin/clinics" replace />} />
         </Routes>
@@ -751,6 +753,98 @@ function AdminSupplies() {
           </div>
           <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn btn-outline" onClick={() => setEditP(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
         </form>
+      </Dialog>}
+    </>
+  );
+}
+
+// ───────────────────────────── Open API apps: register, certify, suspend (FR-API-01/02)
+const APP_SCOPES = ['patients.read', 'patients.write', 'appointments.read', 'invoices.read', 'clinical.read'] as const;
+const APP_CATS = ['marketing', 'accounting', 'imaging', 'communication', 'analytics', 'lab', 'other'] as const;
+const APP_CHIP: Record<string, string> = { draft: 'chip-warning', certified: 'chip-mint', suspended: 'chip-danger' };
+interface ApiApp {
+  id: string; client_id: string; name: string; developer: string; website: string | null; description_ar: string; description_en: string; category: string;
+  redirect_uris: string[]; scopes: string[]; webhook_url: string | null; status: 'draft' | 'certified' | 'suspended'; certified_at: string | null; created_at: string; installs: number;
+}
+type AppForm = Omit<Partial<ApiApp>, 'redirect_uris'> & { redirects: string };
+
+function AdminApps() {
+  const { t, locale, fail, toast } = useApp();
+  const [apps, load] = useAdm<ApiApp[]>('/admin/apps');
+  const [edit, setEdit] = useState<AppForm | null>(null);
+  const [secrets, setSecrets] = useState<{ name: string; client_id: string; client_secret: string; webhook_secret?: string } | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const f = edit!;
+    const body = { name: f.name, developer: f.developer, website: f.website || null, description_ar: f.description_ar ?? '', description_en: f.description_en ?? '', category: f.category ?? 'other',
+      redirect_uris: f.redirects.split(/\s+/).filter(Boolean), scopes: f.scopes ?? [], webhook_url: f.webhook_url || null };
+    try {
+      const r = await adm<ApiApp & { client_secret?: string; webhook_secret?: string }>(f.id ? `/admin/apps/${f.id}` : '/admin/apps', { method: f.id ? 'PUT' : 'POST', body });
+      if (r.client_secret) setSecrets({ name: r.name, client_id: r.client_id, client_secret: r.client_secret, webhook_secret: r.webhook_secret });
+      toast(t('saved')); setEdit(null); load();
+    } catch (x) { fail(x); }
+  }
+  async function status(a: ApiApp, s: ApiApp['status']) {
+    try { await adm(`/admin/apps/${a.id}/status`, { method: 'POST', body: { status: s } }); toast(t('saved')); load(); } catch (x) { fail(x); }
+  }
+  async function rotate(a: ApiApp) {
+    try { const r = await adm<{ client_secret: string }>(`/admin/apps/${a.id}/rotate-secret`, { method: 'POST' }); setSecrets({ name: a.name, client_id: a.client_id, client_secret: r.client_secret }); } catch (x) { fail(x); }
+  }
+  const toggle = (s: string) => { const cur = edit!.scopes ?? []; setEdit({ ...edit!, scopes: cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s] }); };
+
+  return (
+    <>
+      <PageTop title={t('ad_apps')} sub={t('aa_sub')}
+        action={<button className="btn btn-ink" onClick={() => setEdit({ category: 'other', scopes: ['patients.read'], redirects: '' })}><Icon name="plus" size="sm" />{t('aa_new')}</button>} />
+      <section className="card stack">
+        {apps?.length === 0 ? <div className="empty muted">{t('ap_marketNone')}</div> : (
+          <table className="tbl"><thead><tr><th>{t('name')}</th><th>{t('aa_category')}</th><th>{t('dv_scopes')}</th><th>{t('aa_installs')}</th><th>{t('status')}</th><th /></tr></thead>
+            <tbody>{(apps ?? []).map((a) => (
+              <tr key={a.id}>
+                <td className="clickable" onClick={() => setEdit({ ...a, redirects: a.redirect_uris.join('\n') })}><b>{a.name}</b><div className="caption muted">{a.developer} · <span className="ltr">{a.client_id}</span></div></td>
+                <td>{t(`apc_${a.category}` as Key)}</td>
+                <td><div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>{a.scopes.map((s) => <code key={s} className="chip ltr">{s}</code>)}</div>{a.webhook_url && <div className="caption muted"><Icon name="notifications" size="sm" /> webhooks</div>}</td>
+                <td className="num">{a.installs}</td>
+                <td><span className={`chip ${APP_CHIP[a.status]}`}>{t(`aa_st_${a.status}` as Key)}</span>{a.certified_at && <div className="caption muted">{fmtDate(a.certified_at, locale)}</div>}</td>
+                <td><div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                  {a.status !== 'certified' && <button className="btn btn-sm btn-outline" onClick={() => status(a, 'certified')}>{t('aa_certify')}</button>}
+                  {a.status === 'certified' && <button className="btn btn-sm btn-outline danger-t" onClick={() => status(a, 'suspended')}>{t('aa_suspend')}</button>}
+                  <button className="btn btn-sm btn-outline" onClick={() => rotate(a)}>{t('aa_rotate')}</button>
+                </div></td>
+              </tr>
+            ))}</tbody></table>
+        )}
+      </section>
+
+      {edit && <Dialog title={edit.id ? edit.name! : t('aa_new')} onClose={() => setEdit(null)}>
+        <form className="stack" onSubmit={save}>
+          <div className="kv" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <label className="lbl">{t('name')}<input className="input" required minLength={2} value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+            <label className="lbl">{t('aa_developer')}<input className="input" required minLength={2} value={edit.developer ?? ''} onChange={(e) => setEdit({ ...edit, developer: e.target.value })} /></label>
+            <label className="lbl">{t('aa_website')}<input className="input ltr" type="url" value={edit.website ?? ''} onChange={(e) => setEdit({ ...edit, website: e.target.value })} /></label>
+            <label className="lbl">{t('aa_category')}<select className="input" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>{APP_CATS.map((c) => <option key={c} value={c}>{t(`apc_${c}` as Key)}</option>)}</select></label>
+            <label className="lbl">{t('aa_descAr')}<textarea className="input" rows={2} value={edit.description_ar ?? ''} onChange={(e) => setEdit({ ...edit, description_ar: e.target.value })} /></label>
+            <label className="lbl">{t('aa_descEn')}<textarea className="input" rows={2} value={edit.description_en ?? ''} onChange={(e) => setEdit({ ...edit, description_en: e.target.value })} /></label>
+            <label className="lbl" style={{ gridColumn: '1 / -1' }}>{t('aa_redirects')}<textarea className="input ltr" rows={2} required value={edit.redirects} onChange={(e) => setEdit({ ...edit, redirects: e.target.value })} /></label>
+            <label className="lbl" style={{ gridColumn: '1 / -1' }}>{t('aa_webhook')}<input className="input ltr" type="url" value={edit.webhook_url ?? ''} onChange={(e) => setEdit({ ...edit, webhook_url: e.target.value })} /></label>
+          </div>
+          <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: 6 }}>
+            <legend className="lbl">{t('dv_scopes')}</legend>
+            {APP_SCOPES.map((s) => <label key={s} className="row small" style={{ gap: 8 }}><input type="checkbox" checked={(edit.scopes ?? []).includes(s)} onChange={() => toggle(s)} /><code className="ltr">{s}</code><span className="muted">{t(scopeKey(s))}</span></label>)}
+          </fieldset>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn btn-outline" onClick={() => setEdit(null)}>{t('cancel')}</button><button className="btn btn-ink" disabled={!edit.scopes?.length}>{t('save')}</button></div>
+        </form>
+      </Dialog>}
+
+      {secrets && <Dialog title={`${t('aa_secrets')} · ${secrets.name}`} onClose={() => setSecrets(null)}>
+        <div className="banner warning">{t('aa_secretsNote')}</div>
+        <div className="stack secret-box">
+          <label className="lbl">Client ID<input className="input ltr" readOnly value={secrets.client_id} onFocus={(e) => e.target.select()} /></label>
+          <label className="lbl">{t('aa_clientSecret')}<input className="input ltr" readOnly value={secrets.client_secret} onFocus={(e) => e.target.select()} /></label>
+          {secrets.webhook_secret && <label className="lbl">{t('aa_webhookSecret')}<input className="input ltr" readOnly value={secrets.webhook_secret} onFocus={(e) => e.target.select()} /></label>}
+        </div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-ink" onClick={() => setSecrets(null)}>{t('aa_done')}</button></div>
       </Dialog>}
     </>
   );

@@ -865,3 +865,19 @@ a.banner { text-decoration: none; }
 .sp-sum .row:last-child { border-top: 1px solid var(--line); padding-top: 6px; }
 .sp-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 @media (max-width: 1000px) { .sp-layout { grid-template-columns: 1fr; } .sp-cart { position: static; } }
+
+/* Connected apps, consent, developer docs (PLT-API) */
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-4); }
+.app-card { gap: var(--space-3); }
+.app-mark { width: 40px; height: 40px; border-radius: var(--radius-md); display: inline-grid; place-items: center; flex: none;
+  background: var(--brand); color: var(--primary); font-weight: 700; font-size: 18px; }
+.scope-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.scope-list li { display: flex; align-items: center; gap: 6px; }
+.scope-list li .i { color: var(--success); flex: none; }
+.app-stats { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+.consent { min-height: 100vh; background: var(--surface-100); display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
+.consent > .card { width: 100%; max-width: 480px; }
+.dv-steps { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; }
+.dv-code { display: block; direction: ltr; text-align: left; background: var(--surface-200); border-radius: var(--radius-sm); padding: 8px 12px; margin-top: 6px; white-space: pre-wrap; word-break: break-all; font-size: 13px; }
+.ltr-tbl { direction: ltr; text-align: left; }
+.ltr-tbl td .caption { display: inline-block; margin-inline-end: 4px; }

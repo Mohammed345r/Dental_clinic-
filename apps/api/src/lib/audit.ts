@@ -1,5 +1,6 @@
 import type { Db } from '../db/pool.js';
 import { requestContext } from './request-context.js';
+import { emitFromAudit } from '../services/webhooks.js';
 
 export interface AuditEntry {
   tenantId: string | null;
@@ -22,4 +23,6 @@ export async function audit(db: Db, e: AuditEntry) {
      e.before === undefined ? null : JSON.stringify(e.before),
      e.after === undefined ? null : JSON.stringify(e.after), e.reason ?? null, requestContext.getStore()?.viaSupport ?? null],
   );
+  // FR-API-01: audited changes that are API events go to the apps installed in this clinic.
+  if (e.tenantId) await emitFromAudit(db, { tenantId: e.tenantId, action: e.action, entity: e.entity, entityId: e.entityId, after: e.after });
 }

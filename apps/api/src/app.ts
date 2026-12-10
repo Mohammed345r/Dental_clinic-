@@ -1,3 +1,4 @@
+import { adminAppRoutes, clinicAppRoutes, oauthRoutes, openApiRoutes } from './routes/open-api.js';
 import { adminSupplyRoutes, supplyRoutes } from './routes/supplies.js';
 import { chatPublicRoutes, inboxRoutes, metaHookRoutes } from './routes/inbox.js';
 import { coachingRoutes } from './routes/coaching.js';
@@ -63,6 +64,9 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.addHook('onRequest', async (req) => {
     if (req.url.startsWith('/v1/public/')) publicLimit(req.ip, req.method);
     else if (req.url.startsWith('/v1/hooks/')) rateLimit(`hooks:${req.ip}`, 1200, 60_000); // gateways send receipts in bursts
+    // Open API: per token, so one busy app can't starve another; the token endpoint per address.
+    else if (req.url.startsWith('/v1/open/')) rateLimit(`open:${(req.headers.authorization ?? req.ip).slice(-24)}`, 600, 60_000);
+    else if (req.url.startsWith('/v1/oauth/')) rateLimit(`oauth:${req.ip}`, 60, 60_000);
   });
 
   app.get('/health', async () => ({ ok: true }));
@@ -110,6 +114,12 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(coachingRoutes, { prefix: '/v1/clinic' });
   await app.register(supplyRoutes, { prefix: '/v1/clinic' });
   await app.register(adminSupplyRoutes, { prefix: '/v1/admin' });
+  await app.register(oauthRoutes, { prefix: '/v1/oauth' });
+  await app.register(clinicAppRoutes, { prefix: '/v1/clinic' });
+  await app.register(openApiRoutes, { prefix: '/v1/open' });
+  await app.register(adminAppRoutes, { prefix: '/v1/admin' });
+  // A webhook receiver for local testing and the demo app; never in production.
+  if (process.env.NODE_ENV !== 'production') app.post('/v1/dev/webhook-sink', async (_req, reply) => reply.status(204).send());
   await app.register(intelligenceRoutes, { prefix: '/v1/clinic' });
   await app.register(publicSlotRoutes, { prefix: '/v1/public' });
   await app.register(reportingRoutes, { prefix: '/v1/reporting' });

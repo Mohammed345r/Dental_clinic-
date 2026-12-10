@@ -20,6 +20,7 @@ import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
 import { SuppliesPage } from './pages/Supplies';
+import { AppsPage, DevelopersPage, OAuthConsentPage } from './pages/Apps';
 import { InsurancePage } from './pages/Insurance';
 import { LabRoute } from './pages/LabWorkspace';
 import { PartnerCasesPage, PartnerClinicsPage, PartnerJoinPage, pendingInvite } from './pages/Partner';
@@ -45,6 +46,7 @@ function Routed() {
   // The patient app has its own sign-in (a one-time code to the mobile).
   if (pathname === '/app' || pathname.startsWith('/app/')) return <PatientApp />;
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
+  if (pathname === '/developers') return <Routes><Route path="/developers" element={<DevelopersPage />} /></Routes>;
   if (/^\/(book|chat|r|v|l|consent|reset|pay|slot)(\/|$)/.test(pathname)) {
     return (
       <Routes>
@@ -80,6 +82,8 @@ function Routed() {
       </Shell>
     );
   }
+  // An app's consent screen takes the whole page, like an OAuth provider's (FR-API-02).
+  if (pathname === '/oauth/authorize') return <Routes><Route path="/oauth/authorize" element={<OAuthConsentPage />} /></Routes>;
   // Printouts take the whole page, without the side menu.
   if (pathname.startsWith('/print/')) return <Routes><Route path="/print/invoice/:id" element={<InvoicePrintPage />} /><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>;
   return (
@@ -94,6 +98,7 @@ function Routed() {
         <Route path="/coaching" element={<CoachingPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/supplies" element={<SuppliesPage />} />
+        <Route path="/apps" element={<AppsPage />} />
         <Route path="/insurance" element={<InsurancePage />} />
         <Route path="/lab" element={<LabRoute />} />
         <Route path="/finance" element={<FinancePage />} />

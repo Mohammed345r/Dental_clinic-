@@ -49,11 +49,11 @@ function VisitCard({ v, tz, chip, children }: { v: Pick<Visit, 'starts_at' | 'de
 const longWhen = (iso: string, tz: string, locale: Locale) =>
   `${new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(new Date(iso))} · ${fmtTime(iso, locale, tz)}`;
 
-function PublicFrame({ title, children }: { title: string; children: ReactNode }) {
+export function PublicFrame({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
   const { t, locale, setLocale } = useApp();
   return (
     <div className="pub">
-      <div className="pub-col">
+      <div className="pub-col" style={wide ? { maxWidth: 920 } : undefined}>
         <div className="row">
           <span className="logo grow"><LogoMark /><span>{title}</span></span>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}><Icon name="globe" size="sm" />{t('language')}</button>

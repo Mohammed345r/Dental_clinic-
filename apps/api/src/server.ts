@@ -31,6 +31,7 @@ if (config.outboxWorker) {
   const { pollClaims, checkUpcoming } = await import('./services/insurance.js');
   const { postDueInstalments } = await import('./services/operations.js');
   const { sweepAll } = await import('./services/supplies.js');
+  const { processWebhooks } = await import('./services/webhooks.js');
   const { sendDueHuddles } = await import('./services/intelligence.js');
   const { withPlatform } = await import('./db/tx.js');
   setInterval(() => {
@@ -40,6 +41,7 @@ if (config.outboxWorker) {
     withPlatform((db) => checkUpcoming(db)).catch((e) => app.log.error(e, 'eligibility worker'));
     withPlatform((db) => postDueInstalments(db)).catch((e) => app.log.error(e, 'ortho instalments worker'));
     sendDueHuddles().catch((e) => app.log.error(e, 'huddle worker')); // FR-HUD-02
+    processWebhooks().catch((e) => app.log.error(e, 'webhooks worker')); // FR-API-01
     withPlatform((db) => sweepAll(db)).then((r) => { if (r.drafts) app.log.info(r, 'supplies reorder'); }).catch((e) => app.log.error(e, 'supplies worker')); // FR-MKT-02/04
   }, 60_000).unref();
 }

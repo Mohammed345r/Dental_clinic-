@@ -340,4 +340,25 @@ await O('PUT', `/clinic/patients/${pts[1].id}/risk-factors`, { sugar: 'low', flu
   await call(adm, 'POST', `/admin/supply-orders/${po.id}/status`, { status: 'shipped', carrier: 'Bosta', tracking_ref: 'BST-4471902' });
 }
 
+// Phase 6c-2: open API — HOLOOL certifies two apps; the clinic installs one, which reads data and receives events.
+{
+  const adm = (await call(null, 'POST', '/auth/admin/login', { login: process.env.ADMIN_EMAIL ?? 'admin@holool.local', password: process.env.ADMIN_PASSWORD ?? 'change-me-now' })).token;
+  const sink = B + '/dev/webhook-sink';
+  const books = await call(adm, 'POST', '/admin/apps', { name: 'Daftar Books', developer: 'Daftar Software', website: 'https://daftar.example', category: 'accounting',
+    description_ar: 'برنامج حسابات بيسحب فواتير العيادة ومدفوعاتها أول بأول ويطلعلك القيود والضرايب.', description_en: 'Accounting that pulls the clinic\'s invoices and payments as they happen and prepares the ledger and taxes.',
+    redirect_uris: ['https://daftar.example/holool/callback'], scopes: ['patients.read', 'invoices.read', 'appointments.read'], webhook_url: sink });
+  const reviews = await call(adm, 'POST', '/admin/apps', { name: 'Ramsa Reviews', developer: 'Ramsa Labs', website: 'https://ramsa.example', category: 'marketing',
+    description_ar: 'بيبعت للمريض طلب تقييم بعد الزيارة ويجمع التقييمات في مكان واحد.', description_en: 'Asks patients for a review after their visit and gathers reviews in one place.',
+    redirect_uris: ['https://ramsa.example/oauth'], scopes: ['patients.read', 'appointments.read'], webhook_url: sink });
+  await call(adm, 'POST', '/admin/apps', { name: 'Smile Gallery', developer: 'Pixel Studio', category: 'imaging', redirect_uris: ['https://smile.example/cb'], scopes: ['clinical.read'] });
+  for (const a of [books, reviews]) await call(adm, 'POST', `/admin/apps/${a.id}/status`, { status: 'certified' });
+  const redirect = 'https://daftar.example/holool/callback';
+  const grant = await O('POST', '/clinic/oauth/authorize', { client_id: books.client_id, redirect_uri: redirect, scope: 'patients.read invoices.read appointments.read', state: 'demo' });
+  const tok = await fetch(B + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: new URL(grant.redirect_to).searchParams.get('code'), redirect_uri: redirect, client_id: books.client_id, client_secret: books.client_secret }) }).then((r) => r.json());
+  for (const p of ['/open/me', '/open/patients?limit=5', '/open/invoices', `/open/appointments?from=${today}T00:00:00Z&to=${ymdAt(7)}T00:00:00Z`]) await call(tok.access_token, 'GET', p);
+  // A new patient after the install: Daftar Books hears about it within a minute.
+  await O('POST', '/clinic/patients', { first_name: 'رانيا', last_name: 'فؤاد', mobile: '+201114445566', locale: 'ar' });
+}
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

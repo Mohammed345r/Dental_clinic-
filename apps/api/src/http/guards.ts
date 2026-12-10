@@ -124,3 +124,36 @@ export function platform<T>(
     });
   };
 }
+
+export interface OpenApiCtx { tenantId: string; installationId: string; appId: string; scopes: string[]; ent: Entitlements }
+
+/**
+ * Open API route (PLT-API, FR-API-01): an OAuth access token issued to an installed, certified app.
+ * The work runs as the clinic (row-level security), limited to the scopes the owner granted.
+ */
+export function openApi<T>(
+  scope: string | null,
+  handler: (db: Db, ctx: OpenApiCtx, req: FastifyRequest, reply: FastifyReply) => Promise<T>,
+) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const token = bearer(req);
+    if (!token) throw unauthorized('Send an access token: Authorization: Bearer <token>');
+    const { createHash } = await import('node:crypto');
+    const hash = createHash('sha256').update(token).digest('hex');
+    const t = await withPlatform(async (db) => (await db.query(
+      `SELECT t.tenant_id, t.installation_id, i.app_id, i.scopes FROM oauth_tokens t
+         JOIN app_installations i ON i.id = t.installation_id JOIN api_apps a ON a.id = i.app_id
+        WHERE t.token_hash = $1 AND t.kind = 'access' AND t.revoked_at IS NULL AND t.expires_at > now()
+          AND i.status = 'active' AND a.status = 'certified'`, [hash])).rows[0]);
+    if (!t) throw unauthorized('The access token is not valid');
+    return withTenant(t.tenant_id, async (db) => {
+      const ent = await tenantEntitlements(db, t.tenant_id);
+      if (!ent.modules.has('PLT-API')) throw forbidden('module_not_subscribed', 'This clinic has no open API in its package');
+      if (ent.access === 'none') throw forbidden('subscription_cancelled', 'The subscription is cancelled');
+      if (ent.access === 'read_only' && !READ_METHODS.has(req.method)) throw forbidden('subscription_read_only', 'The clinic is read-only');
+      if (scope && !t.scopes.includes(scope)) throw forbidden('insufficient_scope', `This needs the ${scope} scope`);
+      await db.query('UPDATE app_installations SET last_used_at = now(), requests = requests + 1 WHERE id = $1', [t.installation_id]);
+      return handler(db, { tenantId: t.tenant_id, installationId: t.installation_id, appId: t.app_id, scopes: t.scopes, ent }, req, reply);
+    });
+  };
+}

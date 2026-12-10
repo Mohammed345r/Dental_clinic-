@@ -14,6 +14,7 @@ import { prdCopy } from './i18n-prd';
 import { labCopy } from './i18n-lab';
 import { inboxCopy } from './i18n-inbox';
 import { suppliesCopy } from './i18n-supplies';
+import { appsCopy } from './i18n-apps';
 export type Locale = 'ar' | 'en';
 
 const base = {
@@ -92,7 +93,7 @@ const base = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
-const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy, ...opsCopy, ...adminCopy, ...pappCopy, ...rcmCopy, ...insCopy, ...opxCopy, ...biCopy, ...prdCopy, ...labCopy, ...inboxCopy, ...suppliesCopy } satisfies Record<string, Record<Locale, string>>;
+const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy, ...opsCopy, ...adminCopy, ...pappCopy, ...rcmCopy, ...insCopy, ...opxCopy, ...biCopy, ...prdCopy, ...labCopy, ...inboxCopy, ...suppliesCopy, ...appsCopy } satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof dict;
 export const translate = (locale: Locale) => (k: Key) => dict[k]?.[locale] ?? String(k);
