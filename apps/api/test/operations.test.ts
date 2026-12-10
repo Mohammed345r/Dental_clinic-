@@ -51,7 +51,8 @@ describe('operations rules (pure)', () => {
     const now = new Date('2026-06-10T09:00:00Z');
     expect(labFlag({ status: 'at_lab', due_date: '2026-06-09', fit_at: null }, now)).toBe('overdue');
     expect(labFlag({ status: 'sent', due_date: '2026-06-20', fit_at: '2026-06-11T10:00:00Z' }, now)).toBe('fit_soon');
-    expect(labFlag({ status: 'sent', due_date: '2026-06-20', fit_at: '2026-06-15T10:00:00Z' }, now)).toBe(null);
+    expect(labFlag({ status: 'sent', due_date: '2026-06-20', fit_at: '2026-06-15T10:00:00Z' }, now)).toBe('at_risk');
+    expect(labFlag({ status: 'sent', due_date: '2026-06-13', fit_at: '2026-06-15T10:00:00Z' }, now)).toBe(null);
     expect(labFlag({ status: 'returned', due_date: '2026-06-01', fit_at: null }, now)).toBe(null);
     expect(margin({ fee: 1000, materials: 50, lab: 200, dentist: 240, chair: 110 })).toEqual({ cost: 600, margin: 400, margin_pct: 40 });
   });

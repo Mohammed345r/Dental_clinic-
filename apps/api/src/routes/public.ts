@@ -66,7 +66,9 @@ export async function publicRoutes(app: FastifyInstance) {
         `NOT p.is_archived AND ((p.visibility = 'published' AND p.slug = $1) OR (p.visibility = 'private' AND p.private_token = $1))`, [b.package]);
       if (!pkg) throw notFound('Package not found');
       if (b.mode === 'trial' && pkg.trial_days === 0) throw badRequest('no_trial', 'This package has no free trial');
-      if (!withinLimit(pkg.limits as Limits, 'branches', 0, b.branches)) {
+      // A partner (FR-PKG-14) works from one place: its package has no branch limit and it gets one branch.
+      if (pkg.audience === 'partner') b.branches = 1;
+      else if (!withinLimit(pkg.limits as Limits, 'branches', 0, b.branches)) {
         throw badRequest('too_many_branches', `This package allows ${pkg.limits.branches} branches`);
       }
       const taken = (await db.query('SELECT 1 FROM users WHERE lower(email) = lower($1) OR mobile = $2', [b.email, b.mobile])).rowCount;

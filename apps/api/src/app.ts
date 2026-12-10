@@ -23,6 +23,8 @@ import { dashboardRoutes } from './routes/dashboard.js';
 import { walletRoutes } from './routes/wallet.js';
 import { inventoryRoutes } from './routes/inventory.js';
 import { fileRoutes, findingRoutes, imageRoutes } from './routes/images.js';
+import { labRoutes } from './routes/lab.js';
+import { partnerRoutes } from './routes/partner.js';
 import { AiUnavailable } from './services/ai.js';
 import { perioRoutes } from './routes/perio.js';
 import { scribeRoutes } from './routes/scribe.js';
@@ -102,5 +104,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(intelligenceRoutes, { prefix: '/v1/clinic' });
   await app.register(publicSlotRoutes, { prefix: '/v1/public' });
   await app.register(reportingRoutes, { prefix: '/v1/reporting' });
+  await app.register(labRoutes, { prefix: '/v1/clinic' });
+  await app.register(partnerRoutes, { prefix: '/v1/partner' });
   return app;
 }

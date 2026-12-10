@@ -59,7 +59,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
            LEFT JOIN appointments a ON a.id = l.fit_appointment_id AND a.status NOT IN ('cancelled', 'no_show')
           WHERE l.branch_id = $1 AND l.status IN ('sent', 'at_lab')`, [ctx.branchId])).rows;
       const flags = open.map((c) => labFlag(c));
-      out.lab = { open: open.length, overdue: flags.filter((f) => f === 'overdue').length, fit_soon: flags.filter((f) => f === 'fit_soon').length };
+      out.lab = { open: open.length, overdue: flags.filter((f) => f === 'overdue').length, fit_soon: flags.filter((f) => f === 'fit_soon' || f === 'at_risk').length };
     }
     if (ctx.modules.has('TPL-PLAN')) {
       const r = (await db.query(

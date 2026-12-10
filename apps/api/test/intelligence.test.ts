@@ -10,8 +10,10 @@ beforeAll(async () => { app = await makeApp(); });
 afterAll(async () => { await app.close(); await pool.end(); });
 
 const SIG = 'data:image/png;base64,' + 'A'.repeat(40);
-const today = () => new Date().toISOString().slice(0, 10);
-const addDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+// Calendar days in the clinic's time zone, as the API counts them.
+const cairo = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const today = () => cairo(Date.now());
+const addDays = (n: number) => cairo(Date.now() + n * 86_400_000);
 
 describe('intelligence rules (pure)', () => {
   it('scores no-show risk from history, lead time and channel', () => {
@@ -173,6 +175,7 @@ describe('no-show prediction, smart fill, forecast and group roll-up', () => {
     await owner.put('/v1/clinic/settings/noshow', { threshold: 0.05, extra_reminder: true, deposit: true, deposit_amount: 200 });
     const p = await mk('Karim');
     const start = new Date(Date.now() + 10 * 86_400_000);
+    start.setUTCHours(9, 0, 0, 0); // mid-morning in Cairo, whatever time the suite runs
     const a = (await owner.post('/v1/clinic/schedule/appointments', { patient_id: p.id, dentist_id: t.ownerId, chair: 1, starts_at: start.toISOString(), procedure_id: exam.id })).body;
     expect(a.noshow_risk).toBeGreaterThan(0.05);
     expect(a.noshow_factors.factors.map((f: any) => f.key)).toContain('new_patient');

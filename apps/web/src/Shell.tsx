@@ -19,7 +19,11 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [me?.branch.id]);
   if (!me) return null;
   const owner = me.user.is_owner;
-  const nav: NavItem[] = [
+  const partner = me.tenant.kind === 'partner';
+  const nav: NavItem[] = partner ? [
+    { to: '/', label: 'prt_cases', icon: 'tooth', show: true },
+    { to: '/clinics', label: 'prt_clinics', icon: 'clinic', show: true },
+  ] : [
     { to: '/', label: 'home', icon: 'home', show: true },
     { to: '/huddle', label: 'huddle', icon: 'calendar-check', show: can('BI-HUDDLE') },
     { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED'), count: today },
@@ -36,7 +40,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/reports', label: 'reports', icon: 'clinical-records', show: can('IMG-QC') },
   ];
   const ownerNav: NavItem[] = [
-    { to: '/settings', label: 'settings', icon: 'settings', show: owner },
+    { to: '/settings', label: 'settings', icon: 'settings', show: owner && !partner },
     { to: '/subscription', label: 'subscription', icon: 'payments', show: owner },
     { to: '/audit', label: 'audit', icon: 'clinical-records', show: owner },
   ];
@@ -75,7 +79,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
         <div className="me">
           <span className="av sm mint">{initials}</span>
-          <NavLink to="/account" className="grow me-link" title={t('myAccount')}><b>{me.user.name}</b><span>{owner ? t('owner') : me.user.email}</span></NavLink>
+          <NavLink to="/account" className="grow me-link" title={t('myAccount')}><b>{me.user.name}</b><span>{owner ? t(me.tenant.kind === 'partner' ? 'prt_owner' : 'owner') : me.user.email}</span></NavLink>
           <button className="btn btn-sm" title={t('signOut')} aria-label={t('signOut')} onClick={signOut} style={{ padding: '0 8px' }}>
             <Icon name="logout" size="sm" className="flip" />
           </button>

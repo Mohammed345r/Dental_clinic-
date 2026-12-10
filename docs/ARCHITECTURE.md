@@ -93,7 +93,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | Done (§23–§24); PRD-ORTHO, PRD-IMPLANT and PRD-ENDO need imaging models and are not built |
-| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
+| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. 6b (inbox, coaching) and 6c (marketplace, open API) in progress |
 
 ## 10. Business decisions
 
@@ -473,3 +473,38 @@ Migration `019_predictions.sql`. The rules are pure functions in `domain/predict
 - Surgical alerts are an add-on (ADDON-SURG) and are included in Group.
 - PRD-SYS, PRD-IMPLANT and PRD-ENDO are pilots enabled by the Admin.
 - The risk tab appears for any user with at least one prediction module.
+
+## 25. Phase 6a: digital lab and partners (LAB-WS, LAB-FLOW, LAB-PARTNER, LAB-COMMS, FR-PKG-12..16, PRT-*; FRD §3.5, §15)
+
+Migration `020_lab_workspace.sql`. Rules: `domain/lab.ts`. Case logic: `services/lab.ts`. Clinic routes: `routes/lab.ts` (`/v1/clinic`). Partner routes: `routes/partner.ts` (`/v1/partner`).
+
+**One page per case (LAB-WS).**
+- The Phase 4c lab case gains a product type, material, stage and partner.
+- Stages: new → design → approval → production → delivered → fitted, plus cancelled. The old status field is kept in step with the stage.
+- The page holds the prescription, files in slots (scans, photos, design, lab output, invoice, voice, other), the stage tracker, the checklist, the conversation and the history. Every upload, download, stage move and review is an event.
+- Files are versioned per slot. An X-ray or photo can be attached from imaging without uploading it again. Clinic files have a "shared with the lab" switch.
+- Board (by stage) and list views, filtered by dentist, branch, partner, product, stage and due date. Cases due back after the fitting appointment are flagged `at_risk`.
+
+**Design and production (LAB-FLOW).**
+- A design upload creates a new pending version, moves the case to approval, and sends the dentist a WhatsApp link.
+- The dentist approves it, which ticks the design steps and moves the case to production. Or they reject it with a required reason, which moves the case back to design.
+- The production checklist comes from a per-product template: FRD defaults, which the owner can edit. Production steps can't be ticked before the design is approved. Ticking the last step marks the case delivered.
+- On delivery with no fitting booked, the patient gets a WhatsApp message to book the fitting.
+
+**Partners (LAB-PARTNER, FR-PKG-12..16, PRT-*).**
+- Labs and aligner companies are tenants of kind `partner` on their own packages (portal, flow, comms), with limits on connected clinics and active cases.
+- A clinic invites a partner by e-mail. The partner accepts with the link, either signed in or by starting a partner trial from the invite page.
+- A partner sees only cases assigned to it through an active link, and only files marked shared. It sees the patient as a short reference (name initial, sex, age), never the file or mobile.
+- RLS `partner_side` policies give this access in the database itself.
+- Revoking a link returns the partner's open cases to the clinic. A suspended partner can't receive new cases.
+- The partner uploads designs and output, ticks steps, and records its invoice, which becomes the case cost and so feeds commission and true cost.
+- The clinic's partner table shows each partner's cases, open cases, average turnaround and remake rate.
+
+**Conversation (LAB-COMMS).**
+- Threaded comments on the case, optionally tagged to a tooth or pinned to a point on a shared photo. 3D-scan pins are approximated by photo pins.
+- @mentions notify clinic staff and make them followers. A partner can mention only the case's followers.
+- Voice notes are recorded in the browser. Messages between Arabic and English are auto-translated (`translate` in the AI layer), with the original one click away.
+- AI summary of the thread and open questions (`summarizeCase`).
+- Translation and summaries spend AI credits on the actor's tenant.
+
+**Not built.** LAB-AIDESIGN (FR-AID: AI crown and aligner design proposals) needs a vendor 3D design model.

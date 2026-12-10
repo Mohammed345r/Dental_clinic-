@@ -3,7 +3,7 @@ const files = import.meta.glob('../../../packages/design-system/assets/Icons/*.s
 const byName: Record<string, string> = {};
 for (const [path, svg] of Object.entries(files)) byName[path.split('/').pop()!.replace('.svg', '')] = svg.replace(/<\?xml[^>]*>/, '');
 
-// The set has no home, insurance, finance, plus, chevron, check, download, link, viewer-tool or user icon: drawn in the same stroke style (see the design-system README).
+// The set has no home, insurance, finance, plus, chevron, check, download, link, play, microphone, viewer-tool or user icon: drawn in the same stroke style (see the design-system README).
 const extra: Record<string, string> = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -19,6 +19,8 @@ const extra: Record<string, string> = {
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   insurance: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6Z"/><path d="M12 9v6M9 12h6"/></svg>',
   finance: '<svg viewBox="0 0 24 24"><ellipse cx="9" cy="7" rx="5" ry="2.5"/><path d="M4 7v4c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V7"/><path d="M10 16.4c.9.4 2 .6 3.2.6 2.8 0 5-1.1 5-2.5v-4c0-1.4-2.2-2.5-5-2.5"/><path d="M4 11v4c0 1.4 2.2 2.5 5 2.5"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
 };
 

@@ -28,7 +28,9 @@ await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4, city
 // Phase 5: forecast, no-show prediction and branch roll-up bought as add-ons, before any visit is booked so each booking is scored.
 for (const code of ['ADDON-FCST', 'ADDON-NOSHOW', 'ADDON-GROUP', 'ADDON-SURG']) await O('POST', '/clinic/subscription/addons', { addon_code: code });
 
-const hours = (from, to) => ({ [br]: [0, 1, 2, 3, 4, 6].map((day) => ({ day, from, to })) });
+// Off on Fridays, unless the demo itself is run on a Friday (it books today's visits).
+const workDays = new Date(`${today}T12:00:00Z`).getUTCDay() === 5 ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 6];
+const hours = (from, to) => ({ [br]: workDays.map((day) => ({ day, from, to })) });
 await O('PUT', `/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-11223', specialty: 'علاج جذور', working_hours: hours('10:00', '18:00') });
 const roles = await O('GET', '/clinic/roles');
 const dentistRole = roles.find((r) => r.template_key === 'dentist');
@@ -195,12 +197,12 @@ for (const code of ['ADDON-DENY', 'ADDON-AIC', 'ADDON-ORTHO', 'ADDON-COMM', 'ADD
 const crownItem = pv.options[0].items.find((i) => i.code === 'CRN-ZR');
 const fitDay = ymdAt(ahead);
 const fitVisit = await O('POST', '/clinic/schedule/appointments', { patient_id: mona, dentist_id: me.user.id, chair: 1, starts_at: at(fitDay, '17:00'), procedure_id: P('CRN-ZR'), minutes: 30 });
-const crownLab = await O('POST', `/clinic/patients/${mona}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'تاج زيركون', teeth: ['16'], shade: 'A2', due_date: fitDay, fit_appointment_id: fitVisit.id, cost: 900, invoice_ref: 'NL-2291', plan_item_id: crownItem.id });
+const crownLab = await O('POST', `/clinic/patients/${mona}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'تاج زيركون', product_type: 'crown', material: 'Zirconia', teeth: ['16'], shade: 'A2', due_date: fitDay, fit_appointment_id: fitVisit.id, cost: 900, invoice_ref: 'NL-2291', plan_item_id: crownItem.id });
 await O('POST', `/clinic/lab-cases/${crownLab.id}/status`, { status: 'at_lab' });
 const yesterday = ymdAt(-1);
-const implLab = await O('POST', `/clinic/patients/${pts[5].id}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'دعامة وتاج على زرعة', teeth: ['46'], due_date: yesterday, cost: 1800, dentist_id: karim });
+const implLab = await O('POST', `/clinic/patients/${pts[5].id}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'دعامة وتاج على زرعة', product_type: 'implant_crown', teeth: ['46'], due_date: yesterday, cost: 1800, dentist_id: karim });
 void implLab;
-const guard = await O('POST', `/clinic/patients/${pts[2].id}/lab-cases`, { lab_name: 'معمل سمارت', work: 'واقي ليلي', cost: 350, dentist_id: hala });
+const guard = await O('POST', `/clinic/patients/${pts[2].id}/lab-cases`, { lab_name: 'معمل سمارت', work: 'واقي ليلي', product_type: 'night_guard', cost: 350, dentist_id: hala });
 await O('POST', `/clinic/lab-cases/${guard.id}/status`, { status: 'returned', note: 'اتراجع على الموديل' });
 await O('PUT', `/clinic/commission/schemes/${me.user.id}`, { basis: 'production', pct: 35, deduct_lab: true });
 await O('PUT', `/clinic/commission/schemes/${karim}`, { basis: 'salary_plus', pct: 15, salary: 8000, deduct_lab: true });
@@ -242,5 +244,43 @@ await O('POST', `/clinic/patients/${pts[5].id}/plans`, { title: 'خلع ضرس �
 await O('POST', `/clinic/patients/${pts[1].id}/medical`, { kind: 'medication', term: 'alendronate', label: 'أليندرونات ٧٠ مجم أسبوعيًا', data: { since: '2019-05', route: 'oral', indication: 'osteoporosis' } });
 await O('POST', `/clinic/patients/${pts[1].id}/plans`, { title: 'خلع 38', dentist_id: karim, options: [{ label: 'خلع جراحي', items: [{ procedure_id: P('EXT-SURG'), tooth: '38' }] }] });
 await O('PUT', `/clinic/patients/${pts[1].id}/risk-factors`, { sugar: 'low', fluoride: 'toothpaste', smoking: 'former' });
+
+// Phase 6a: a connected partner lab working a crown and aligners on the shared case page.
+{
+  await call(null, 'POST', '/public/signup', { package: 'lab-partner', mode: 'trial', currency: 'EGP', clinicName: 'معمل كايرو ديجيتال', country: 'EG', ownerName: 'م. يوسف كمال', mobile: '+201005556677', email: 'lab@demo.local', password: 'demo-pass-123', branches: 1, locale: 'ar' });
+  const lab = (await call(null, 'POST', '/auth/login', { login: 'lab@demo.local', password: 'demo-pass-123' })).token;
+  const L = (m, p, b) => call(lab, m, p, b);
+  const inv = await O('POST', '/clinic/lab/partners', { name: 'معمل كايرو ديجيتال', email: 'lab@demo.local', kind: 'lab' });
+  await L('POST', '/partner/links/accept', { token: inv.invite_token });
+  await O('POST', '/clinic/lab/partners', { name: 'Align Smart', email: 'cases@alignsmart.example', kind: 'aligners' });
+  const raw = async (tok, path, buf, type = 'application/octet-stream') => {
+    const r = await fetch(B + path, { method: 'POST', body: buf, headers: { authorization: `Bearer ${tok}`, 'content-type': type, ...(tok === token ? { 'x-branch-id': br } : {}) } });
+    if (!r.ok) throw new Error(`${path} ${r.status} ${await r.text()}`);
+    return r.json();
+  };
+  const stl = (name) => Buffer.from(`solid ${name}\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid ${name}\n`);
+  // Crown 21 for Ahmed: scans and a smile photo, design v1 sent back, v2 waiting for the dentist.
+  const c21 = await O('POST', `/clinic/patients/${pts[1].id}/lab-cases`, { lab_name: 'معمل كايرو ديجيتال', work: 'تاج إي ماكس', product_type: 'crown', material: 'E.max', teeth: ['21'], shade: 'A1', due_date: ymdAt(6) });
+  await raw(token, `/clinic/lab-cases/${c21.id}/files?slot=scan&name=upper-arch.stl`, stl('upper'));
+  await raw(token, `/clinic/lab-cases/${c21.id}/files?slot=scan&name=lower-arch.stl`, stl('lower'));
+  const photo = await raw(token, `/clinic/lab-cases/${c21.id}/files?slot=photo&name=smile.jpg`, await occlusalPhoto(), 'image/jpeg');
+  await O('POST', `/clinic/lab-cases/${c21.id}/assign`, { link_id: inv.id });
+  await O('POST', `/clinic/lab-cases/${c21.id}/comments`, { body: 'المريض عايز الحافة القاطعة شفافة شوية زي السنة ١١', tooth: '21', pin: { file_id: photo.id, x: 0.52, y: 0.44 }, mention_partner: true });
+  await L('POST', `/partner/cases/${c21.id}/start`, { stage: 'design' });
+  const v1 = await raw(lab, `/partner/cases/${c21.id}/files?slot=design&name=21-emax-v1.stl`, stl('v1'));
+  await O('POST', `/clinic/lab-cases/${c21.id}/designs/${v1.id}/review`, { decision: 'rejected', note: 'افتحوا الكونتاكت البعيد مع ٢٢ شوية' });
+  await L('POST', `/partner/cases/${c21.id}/comments`, { body: 'Distal contact opened by 0.1 mm. Is the incisal translucency OK as in v1?' });
+  await raw(lab, `/partner/cases/${c21.id}/files?slot=design&name=21-emax-v2.stl`, stl('v2'));
+  // Aligners for Reem: setup approved, half the production steps ticked by the lab.
+  const al = await O('POST', `/clinic/patients/${pts[4].id}/lab-cases`, { lab_name: 'معمل كايرو ديجيتال', work: 'تقويم شفاف ١٤ مرحلة', product_type: 'aligners', teeth: [], due_date: ymdAt(10), dentist_id: hala });
+  await raw(token, `/clinic/lab-cases/${al.id}/files?slot=scan&name=full-arch.stl`, stl('arch'));
+  await O('POST', `/clinic/lab-cases/${al.id}/assign`, { link_id: inv.id });
+  await L('POST', `/partner/cases/${al.id}/start`, { stage: 'design' });
+  const setup = await raw(lab, `/partner/cases/${al.id}/files?slot=design&name=setup-14-stages.zip`, Buffer.from('PK demo setup'), 'application/zip');
+  await O('POST', `/clinic/lab-cases/${al.id}/designs/${setup.id}/review`, { decision: 'approved' });
+  const alv = await L('GET', `/partner/cases/${al.id}`);
+  for (const s of alv.steps.filter((x) => x.kind === 'production').slice(0, 2)) await L('POST', `/partner/cases/${al.id}/steps/${s.id}`, { done: true });
+  await raw(lab, `/partner/cases/${al.id}/invoice?amount=12500&ref=CD-1042&name=CD-1042.pdf`, Buffer.from('%PDF-1.4 demo invoice'), 'application/pdf');
+}
 
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

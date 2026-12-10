@@ -13,6 +13,8 @@ import { instalmentSchedule, labFlag, recognisedTo } from '../domain/operations.
 import { nextNumber } from '../services/numbering.js';
 import { collectedBy, costLines, groupMargin, monthRange, orthoContracts, postDueInstalments, statement } from '../services/operations.js';
 import { visiblePatient } from '../services/patients.js';
+import { PRODUCTS, stageFor, type Stage } from '../domain/lab.js';
+import { logEvent, seedSteps, type Actor } from '../services/lab.js';
 
 const LAB = 'OPS-LAB', COMM = 'OPS-COMM', COST = 'OPS-COST', ORTHO = 'RCM-ORTHO';
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -26,7 +28,10 @@ const labBody = z.object({
   shade: z.string().max(20).nullable().optional(), due_date: ymd.nullable().optional(), fit_appointment_id: z.string().uuid().nullable().optional(),
   cost: z.number().min(0).max(1_000_000).default(0), invoice_ref: z.string().max(80).nullable().optional(), notes: z.string().max(2000).nullable().optional(),
   plan_item_id: z.string().uuid().nullable().optional(), dentist_id: z.string().uuid().optional(),
+  product_type: z.enum(PRODUCTS).optional(), material: z.string().trim().max(80).nullable().optional(),
 });
+const actorOf = async (db: Db, ctx: ClinicCtx): Promise<Actor> =>
+  ({ userId: ctx.userId, tenantId: ctx.tenantId, party: 'clinic', name: (await db.query('SELECT name FROM users WHERE id = $1', [ctx.userId])).rows[0].name });
 
 async function labCase(db: Db, ctx: ClinicCtx, id: string) {
   const c = (await db.query(
@@ -87,11 +92,14 @@ export async function operationsRoutes(app: FastifyInstance) {
     const charge = b.plan_item_id ? (await db.query('SELECT id FROM charges WHERE plan_item_id = $1', [b.plan_item_id])).rows[0]?.id ?? null : null;
     const number = await nextNumber(db, ctx.tenantId, 'lab');
     const row = (await db.query(
-      `INSERT INTO lab_cases (tenant_id, number, patient_id, branch_id, dentist_id, plan_item_id, charge_id, lab_name, work, teeth, shade, due_date, fit_appointment_id, cost, invoice_ref, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+      `INSERT INTO lab_cases (tenant_id, number, patient_id, branch_id, dentist_id, plan_item_id, charge_id, lab_name, work, teeth, shade, due_date, fit_appointment_id, cost, invoice_ref, notes, created_by, product_type, material)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [ctx.tenantId, number, id, ctx.branchId, dentist, b.plan_item_id ?? null, charge, b.lab_name, b.work, b.teeth, b.shade ?? null, b.due_date ?? null,
-       b.fit_appointment_id ?? null, b.cost, b.invoice_ref ?? null, b.notes ?? null, ctx.userId])).rows[0];
-    await db.query(`INSERT INTO lab_case_events (tenant_id, case_id, status, by_user) VALUES ($1,$2,'sent',$3)`, [ctx.tenantId, row.id, ctx.userId]);
+       b.fit_appointment_id ?? null, b.cost, b.invoice_ref ?? null, b.notes ?? null, ctx.userId, b.product_type ?? 'other', b.material ?? null])).rows[0];
+    // FR-LWS-01, FR-LFL-04: the case opens with its product's checklist; whoever opened it and the dentist follow it.
+    await seedSteps(db, row, row.product_type);
+    await logEvent(db, row, await actorOf(db, ctx), 'created', { product_type: row.product_type }, 'sent');
+    await db.query(`INSERT INTO lab_case_followers (tenant_id, case_id, user_id) SELECT $1, $2, unnest($3::uuid[]) ON CONFLICT DO NOTHING`, [ctx.tenantId, row.id, [ctx.userId, dentist]]);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'lab_case.create', entity: 'lab_case', entityId: row.id, after: { number, lab: b.lab_name, work: b.work } });
     reply.status(201);
     return labCase(db, ctx, row.id);
@@ -105,8 +113,16 @@ export async function operationsRoutes(app: FastifyInstance) {
       throw badRequest('invalid_appointment', 'Choose one of this patient\'s visits');
     }
     await db.query(
-      `UPDATE lab_cases SET lab_name = $2, work = $3, teeth = $4, shade = $5, due_date = $6, fit_appointment_id = $7, cost = $8, invoice_ref = $9, notes = $10, updated_at = now() WHERE id = $1`,
-      [id, b.lab_name, b.work, b.teeth, b.shade ?? null, b.due_date ?? null, b.fit_appointment_id ?? null, b.cost, b.invoice_ref ?? null, b.notes ?? null]);
+      `UPDATE lab_cases SET lab_name = $2, work = $3, teeth = $4, shade = $5, due_date = $6, fit_appointment_id = $7, cost = $8, invoice_ref = $9, notes = $10,
+              material = CASE WHEN $11 THEN $12 ELSE material END, updated_at = now() WHERE id = $1`,
+      [id, b.lab_name, b.work, b.teeth, b.shade ?? null, b.due_date ?? null, b.fit_appointment_id ?? null, b.cost, b.invoice_ref ?? null, b.notes ?? null,
+       b.material !== undefined, b.material ?? null]);
+    if (b.product_type && b.product_type !== c.product_type) {
+      if (!['new', 'design'].includes(c.stage)) throw conflict('design_closed', 'The product cannot change once the design is under review');
+      await db.query('UPDATE lab_cases SET product_type = $2 WHERE id = $1', [id, b.product_type]);
+      await seedSteps(db, c, b.product_type);
+    }
+    await logEvent(db, c, await actorOf(db, ctx), 'edited', { due_date: b.due_date ?? null, cost: b.cost, product_type: b.product_type ?? c.product_type });
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'lab_case.update', entity: 'lab_case', entityId: id,
       before: { cost: c.cost, due_date: c.due_date, lab_name: c.lab_name }, after: { cost: b.cost, due_date: b.due_date, lab_name: b.lab_name } });
     return labCase(db, ctx, id);
@@ -118,8 +134,10 @@ export async function operationsRoutes(app: FastifyInstance) {
     const b = z.object({ status: z.enum(['at_lab', 'returned', 'fitted', 'cancelled']), note: z.string().max(500).optional() }).parse(req.body);
     const c = await labCase(db, ctx, id);
     if (!LAB_FLOW[c.status].includes(b.status)) throw conflict('invalid_transition', `A case that is ${c.status} cannot become ${b.status}`);
-    await db.query('UPDATE lab_cases SET status = $2, updated_at = now() WHERE id = $1', [id, b.status]);
-    await db.query('INSERT INTO lab_case_events (tenant_id, case_id, status, note, by_user) VALUES ($1,$2,$3,$4,$5)', [ctx.tenantId, id, b.status, b.note ?? null, ctx.userId]);
+    const stage = stageFor(b.status, c.stage as Stage);
+    await db.query(`UPDATE lab_cases SET status = $2, stage = $3, stage_at = CASE WHEN stage = $3 THEN stage_at ELSE now() END,
+                           delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END, updated_at = now() WHERE id = $1`, [id, b.status, stage]);
+    await logEvent(db, c, await actorOf(db, ctx), 'status', { from: c.stage, to: stage }, b.status, b.note ?? null);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'lab_case.status', entity: 'lab_case', entityId: id, before: { status: c.status }, after: b });
     return labCase(db, ctx, id);
   }));
@@ -132,10 +150,18 @@ export async function operationsRoutes(app: FastifyInstance) {
     if (!['returned', 'fitted'].includes(c.status)) throw conflict('invalid_transition', 'Only work back from the lab can be remade');
     const number = await nextNumber(db, ctx.tenantId, 'lab');
     const row = (await db.query(
-      `INSERT INTO lab_cases (tenant_id, number, patient_id, branch_id, dentist_id, plan_item_id, charge_id, lab_name, work, teeth, shade, due_date, cost, notes, remake_of, remake_reason, created_by)
-       SELECT tenant_id, $2, patient_id, branch_id, dentist_id, NULL, NULL, lab_name, work, teeth, shade, $3, $4, $5, id, $6, $7 FROM lab_cases WHERE id = $1 RETURNING id`,
+      `INSERT INTO lab_cases (tenant_id, number, patient_id, branch_id, dentist_id, plan_item_id, charge_id, lab_name, work, teeth, shade, due_date, cost, notes, remake_of, remake_reason, created_by,
+                              product_type, material, partner_id, patient_ref, dentist_name, assigned_at)
+       SELECT l.tenant_id, $2, l.patient_id, l.branch_id, l.dentist_id, NULL, NULL, l.lab_name, l.work, l.teeth, l.shade, $3, $4, $5, l.id, $6, $7,
+              l.product_type, l.material, pl.partner_tenant_id, CASE WHEN pl.id IS NOT NULL THEN l.patient_ref END, CASE WHEN pl.id IS NOT NULL THEN l.dentist_name END,
+              CASE WHEN pl.id IS NOT NULL THEN now() END
+         FROM lab_cases l LEFT JOIN partner_links pl ON pl.tenant_id = l.tenant_id AND pl.partner_tenant_id = l.partner_id AND pl.status = 'active'
+        WHERE l.id = $1 RETURNING *`,
       [id, number, b.due_date ?? null, b.cost, b.note ?? null, b.reason, ctx.userId])).rows[0];
-    await db.query(`INSERT INTO lab_case_events (tenant_id, case_id, status, note, by_user) VALUES ($1,$2,'sent',$3,$4)`, [ctx.tenantId, row.id, `remake: ${b.reason}`, ctx.userId]);
+    // FR-LFL-05: the remake is linked to the original, goes back to the same connected partner, and starts its checklist again.
+    await seedSteps(db, row, row.product_type);
+    await logEvent(db, row, await actorOf(db, ctx), 'created', { remake_of: c.number, reason: b.reason }, 'sent', `remake: ${b.reason}`);
+    await db.query(`INSERT INTO lab_case_followers (tenant_id, case_id, user_id) SELECT $1, $2, user_id FROM lab_case_followers WHERE case_id = $3 ON CONFLICT DO NOTHING`, [ctx.tenantId, row.id, id]);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'lab_case.remake', entity: 'lab_case', entityId: row.id, after: { of: c.number, ...b } });
     reply.status(201);
     return labCase(db, ctx, row.id);

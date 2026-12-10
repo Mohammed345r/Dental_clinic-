@@ -99,6 +99,8 @@ export function labFlag(c: { status: string; due_date: string | null; fit_at: st
   const today = now.toISOString().slice(0, 10);
   if (c.due_date && String(c.due_date).slice(0, 10) < today) return 'overdue';
   if (c.fit_at && new Date(c.fit_at).getTime() - now.getTime() < 2 * 86_400_000) return 'fit_soon';
+  // FR-LWS-06: due on or after the day of the fitting — the work will not be there in time.
+  if (c.due_date && c.fit_at && String(c.due_date).slice(0, 10) >= new Date(c.fit_at).toISOString().slice(0, 10)) return 'at_risk';
   return null;
 }
 

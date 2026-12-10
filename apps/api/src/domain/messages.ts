@@ -88,6 +88,27 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `${s(p.first_name)}، لتثبيت موعدك ${s(p.when)} في ${s(p.clinic)} ادفع عربون ${s(p.amount)} من هنا: ${s(p.link)}`,
     en: (p) => `${s(p.first_name)}, to hold your visit on ${s(p.when)} at ${s(p.clinic)}, please pay a ${s(p.amount)} deposit here: ${s(p.link)}`,
   },
+  // Digital lab (FR-LCM-05/06, FR-PRT-01)
+  lab_design_ready: {
+    ar: (p) => `د. ${s(p.dentist)}، تصميم حالة المعمل ${s(p.number)} (${s(p.patient)}) جاهز لموافقتك: ${s(p.link)}`,
+    en: (p) => `Dr ${s(p.dentist)}, the design for lab case ${s(p.number)} (${s(p.patient)}) is ready for your approval: ${s(p.link)}`,
+  },
+  lab_stage: {
+    ar: (p) => `حالة المعمل ${s(p.number)} انتقلت إلى: ${s(p.stage)}`,
+    en: (p) => `Lab case ${s(p.number)} moved to: ${s(p.stage)}`,
+  },
+  lab_mention: {
+    ar: (p) => `${s(p.author)} ذكرك في حالة المعمل ${s(p.number)}: ${s(p.text)}`,
+    en: (p) => `${s(p.author)} mentioned you on lab case ${s(p.number)}: ${s(p.text)}`,
+  },
+  lab_ready_fit: {
+    ar: (p) => `${s(p.first_name)}، تركيبتك جاهزة في ${s(p.clinic)}. احجز موعد التركيب من هنا: ${s(p.book_link)}`,
+    en: (p) => `${s(p.first_name)}, your dental work is ready at ${s(p.clinic)}. Book your fitting here: ${s(p.book_link)}`,
+  },
+  partner_invite: {
+    ar: (p) => `${s(p.clinic)} بتدعوك تستلم حالات المعمل على بوابة شركاء HOLOOL Dental: ${s(p.link)}`,
+    en: (p) => `${s(p.clinic)} invites you to receive lab cases on the HOLOOL Dental partner portal: ${s(p.link)}`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

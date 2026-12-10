@@ -9,6 +9,7 @@ import { useApp } from '../app-context';
 import { fmtDate, type Key } from '../i18n';
 import { Icon } from '../icons';
 import { Dialog } from '../Shell';
+import { CaseWorkspace, PRODUCTS } from './LabCase';
 
 export interface LabRow {
   id: string; number: string; patient_id: string; lab_name: string; work: string; teeth: string[]; shade: string | null; due_date: string | null;
@@ -133,6 +134,7 @@ export function LabForm({ patientId, initial, onClose, onSaved }: { patientId: s
     lab_name: initial?.lab_name ?? '', work: initial?.work ?? '', teeth: initial?.teeth.join(', ') ?? '', shade: initial?.shade ?? '',
     due_date: initial?.due_date?.slice(0, 10) ?? '', fit_appointment_id: initial?.fit_appointment_id ?? '', cost: String(initial?.cost ?? ''),
     invoice_ref: initial?.invoice_ref ?? '', notes: initial?.notes ?? '', plan_item_id: initial?.plan_item_id ?? '',
+    product_type: (initial as { product_type?: string } | undefined)?.product_type ?? 'crown', material: (initial as { material?: string | null } | undefined)?.material ?? '',
   });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -149,7 +151,7 @@ export function LabForm({ patientId, initial, onClose, onSaved }: { patientId: s
         const body = {
           lab_name: x.lab_name, work: x.work, teeth: x.teeth.split(/[,،\s]+/).filter(Boolean), shade: x.shade || null, due_date: x.due_date || null,
           fit_appointment_id: x.fit_appointment_id || null, cost: Number(x.cost) || 0, invoice_ref: x.invoice_ref || null, notes: x.notes || null,
-          ...(initial ? {} : { plan_item_id: x.plan_item_id || null }),
+          ...(initial ? {} : { plan_item_id: x.plan_item_id || null, product_type: x.product_type, material: x.material || null }),
         };
         try {
           const r = await api<LabCase>(initial ? `/clinic/lab-cases/${initial.id}` : `/clinic/patients/${patientId}/lab-cases`, { method: initial ? 'PUT' : 'POST', body });
@@ -164,6 +166,13 @@ export function LabForm({ patientId, initial, onClose, onSaved }: { patientId: s
             <option value="">{t('lab_noItem')}</option>
             {items.map((i) => <option key={i.id} value={i.id}>{pick(i)}{i.tooth ? ` · ${i.tooth}` : ''}</option>)}
           </select></label>
+        )}
+        {!initial && (
+          <div className="row">
+            <label className="lbl grow">{t('lw_product')}<select className="input" value={x.product_type} onChange={set('product_type')}>
+              {PRODUCTS.map((p) => <option key={p} value={p}>{t(`lp_${p}` as Key)}</option>)}</select></label>
+            <label className="lbl grow">{t('lw_material')}<input className="input" placeholder="Zirconia" value={x.material} onChange={set('material')} /></label>
+          </div>
         )}
         <div className="row">
           <label className="lbl grow">{t('lab_name')}<input className="input" required minLength={2} value={x.lab_name} onChange={set('lab_name')} /></label>
@@ -192,7 +201,7 @@ export function LabForm({ patientId, initial, onClose, onSaved }: { patientId: s
   );
 }
 
-function RemakeDialog({ c, onClose, onDone }: { c: LabCase; onClose: () => void; onDone: (x: LabCase) => void }) {
+export function RemakeDialog({ c, onClose, onDone }: { c: LabCase; onClose: () => void; onDone: (x: LabCase) => void }) {
   const { t, fail, toast } = useApp();
   const [reason, setReason] = useState('fit');
   const [note, setNote] = useState('');
@@ -223,7 +232,7 @@ function RemakeDialog({ c, onClose, onDone }: { c: LabCase; onClose: () => void;
 
 /** The patient's lab cases, on their file. */
 export function LabTab({ patientId }: { patientId: string }) {
-  const { t, fail, readOnly } = useApp();
+  const { t, fail, readOnly, can } = useApp();
   const [rows, setRows] = useState<LabRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -234,7 +243,8 @@ export function LabTab({ patientId }: { patientId: string }) {
       <div className="row"><h2 className="card-t grow">{t('lab')}</h2>
         {!readOnly && <button className="btn btn-ink" onClick={() => setCreating(true)}><Icon name="plus" size="sm" />{t('lab_new')}</button>}</div>
       {rows?.length === 0 ? <div className="empty">{t('lab_none')}</div> : rows && <LabTable rows={rows} onOpen={setOpen} />}
-      {open && <LabCaseDialog id={open} onClose={() => { setOpen(null); load(); }} />}
+      {open && (can('LAB-WS') ? <CaseWorkspace side="clinic" id={open} onClose={() => { setOpen(null); load(); }} />
+        : <LabCaseDialog id={open} onClose={() => { setOpen(null); load(); }} />)}
       {creating && <LabForm patientId={patientId} onClose={() => setCreating(false)} onSaved={(c) => { setCreating(false); load(); setOpen(c.id); }} />}
     </section>
   );

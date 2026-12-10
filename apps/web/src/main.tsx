@@ -20,7 +20,8 @@ import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
 import { InsurancePage } from './pages/Insurance';
-import { LabPage } from './pages/Lab';
+import { LabRoute } from './pages/LabWorkspace';
+import { PartnerCasesPage, PartnerClinicsPage, PartnerJoinPage, pendingInvite } from './pages/Partner';
 import { FinancePage } from './pages/Finance';
 import { BookingPage, ConsentSignPage, LetterPage, PayPage, SlotOfferPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { InsightsPage } from './pages/Insights';
@@ -55,7 +56,26 @@ function Routed() {
       </Routes>
     );
   }
+  // A clinic's invitation to a lab works signed in or not (FR-PKG-15).
+  if (pathname.startsWith('/partner/join/')) return <Routes><Route path="/partner/join/:token" element={<PartnerJoinPage />} /></Routes>;
   if (!me) return <LoginPage />;
+  if (me.tenant.kind === 'partner') {
+    // The partner portal: its cases, its clinics, its own subscription (FR-PKG-14).
+    const invite = pendingInvite();
+    if (invite) return <Navigate to={`/partner/join/${invite}`} replace />;
+    return (
+      <Shell>
+        <Routes>
+          <Route path="/" element={<PartnerCasesPage />} />
+          <Route path="/clinics" element={<PartnerClinicsPage />} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route path="/subscription" element={<SubscriptionPage />} />
+          <Route path="/audit" element={<AuditPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Shell>
+    );
+  }
   // Printouts take the whole page, without the side menu.
   if (pathname.startsWith('/print/')) return <Routes><Route path="/print/invoice/:id" element={<InvoicePrintPage />} /><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>;
   return (
@@ -68,7 +88,7 @@ function Routed() {
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/insurance" element={<InsurancePage />} />
-        <Route path="/lab" element={<LabPage />} />
+        <Route path="/lab" element={<LabRoute />} />
         <Route path="/finance" element={<FinancePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/account" element={<AccountPage />} />

@@ -126,6 +126,8 @@ export async function visitNotice(db: Db, appointmentId: string, template: strin
 const VISIT_BOUND = new Set(['appt_confirmation', 'appt_reminder']);
 
 function linkFor(template: string, payload: Record<string, unknown>) {
+  if (template === 'partner_invite' && payload.token) return `${config.publicWebUrl}/partner/join/${payload.token}`;
+  if (template === 'lab_design_ready' && payload.case_id) return `${config.publicWebUrl}/lab?case=${payload.case_id}`;
   if (template === 'staff_invite' && payload.token) return `${config.publicWebUrl}/invite/${payload.token}`;
   if (template === 'app_invite' && payload.token) return `${config.publicWebUrl}/app/join/${payload.token}`;
   if (template === 'payment_link' && payload.token) return `${config.publicWebUrl}/pay/${payload.token}`;
@@ -133,6 +135,20 @@ function linkFor(template: string, payload: Record<string, unknown>) {
   if (template === 'slot_offer' && payload.token) return `${config.publicWebUrl}/slot/${payload.token}`;
   if (template === 'consent_link' && payload.token) return `${config.publicWebUrl}/consent/${payload.token}`;
   return payload.link;
+}
+
+/** "lab:patient:<case id>" → the patient's number and name; "lab:dentist:<case id>" → the dentist's. */
+async function labRecipient(db: Db, ref: string): Promise<{ recipient: string; payload: Record<string, unknown> } | null> {
+  const [, who, caseId] = ref.split(':');
+  if (!/^[0-9a-f-]{36}$/.test(caseId ?? '')) return null;
+  const c = (await db.query(
+    `SELECT p.first_name, p.mobile, p.locale, u.name AS dentist, u.mobile AS dentist_mobile, u.locale AS dentist_locale, t.name AS clinic, t.slug
+       FROM lab_cases l JOIN patients p ON p.id = l.patient_id JOIN users u ON u.id = l.dentist_id JOIN tenants t ON t.id = l.tenant_id
+      WHERE l.id = $1`, [caseId])).rows[0];
+  if (!c) return null;
+  if (who === 'patient') return c.mobile ? { recipient: c.mobile, payload: { first_name: c.first_name, locale: c.locale, clinic: c.clinic, book_link: `${config.publicWebUrl}/book/${c.slug}` } } : null;
+  if (who === 'dentist') return c.dentist_mobile ? { recipient: c.dentist_mobile, payload: { dentist: c.dentist, locale: c.dentist_locale } } : null;
+  return null;
 }
 
 /** Sends what is due. Safe to run from several processes (SKIP LOCKED). */
@@ -163,6 +179,16 @@ export async function processOutbox(limit = 50) {
           await db.query(`UPDATE outbox SET status = 'failed', last_error = 'limit_reached' WHERE id = $1`, [r.id]);
           result.failed++; continue;
         }
+      }
+      // Lab messages name their receiver by role ("lab:patient:<case>"): the partner that queued it cannot read who that is.
+      if (r.recipient.startsWith('lab:')) {
+        const to = await labRecipient(db, r.recipient);
+        if (!to) {
+          await db.query(`UPDATE outbox SET status = 'failed', last_error = 'no_recipient' WHERE id = $1`, [r.id]);
+          result.failed++; continue;
+        }
+        r.recipient = to.recipient; r.payload = { ...r.payload, ...to.payload };
+        await db.query('UPDATE outbox SET recipient = $2, payload = $3 WHERE id = $1', [r.id, r.recipient, JSON.stringify(r.payload)]);
       }
       const payload = { ...r.payload, link: linkFor(r.template, r.payload) };
       const text = render(r.template, payload, payload.locale === 'en' ? 'en' : 'ar');

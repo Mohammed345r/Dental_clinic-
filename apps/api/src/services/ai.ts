@@ -59,6 +59,10 @@ export interface AiProvider {
   readHealthDocument(i: { body: Buffer; type: string; name: string; locale: 'ar' | 'en' }): Promise<HealthRead & Usage>;
   /** FR-SUR-01: how close a lower third molar's roots are to the inferior alveolar canal on a CBCT view. */
   nerveProximity(i: { body: Buffer; width: number; height: number; tooth: '38' | '48'; locale: 'ar' | 'en' }): Promise<NerveRead & Usage>;
+  /** FR-LCM-03: a lab-case comment between clinic and partner, into the other side's language. */
+  translate(i: { text: string; to: 'ar' | 'en' }): Promise<{ text: string } & Usage>;
+  /** FR-LCM-04: the whole case thread in a few lines: where it stands, what was decided, what is open. */
+  summarizeCase(i: { context: string; locale: 'ar' | 'en' }): Promise<{ summary: string; open_items: string[] } & Usage>;
 }
 export interface NerveRead { proximity: 'no_contact' | 'within_2mm' | 'contact'; confidence: number; note: string }
 
@@ -165,6 +169,13 @@ const LETTER_SYSTEM = `You draft a referral letter from one dentist to a colleag
 Write a short, professional letter: greeting, the patient (name, age), the reason for referral, relevant findings with FDI tooth numbers, relevant medical history (allergies, conditions, medications that matter for the procedure), treatment so far, the attached radiographs by type and date, the question or request, and a closing with the referring dentist's name.
 Use only facts from the record and the reason given. Plain text with short paragraphs; no markdown.`;
 
+const TranslateSchema = z.object({ text: z.string() });
+const TRANSLATE_SYSTEM = `You translate messages between a dental clinic and its dental lab, between Arabic (Egyptian or Gulf) and English.
+Keep tooth numbers, shades (A2, BL1…), materials, measurements and product names exactly as written. Keep the tone and length; do not add or explain anything. Return only the translation.`;
+const CaseSummarySchema = z.object({ summary: z.string(), open_items: z.array(z.string()) });
+const CASE_SUMMARY_SYSTEM = `You summarise the thread of one dental lab case for the dentist or the lab: the prescription, the design versions and decisions, the production steps, and the comments in order.
+Write 3 to 6 short sentences on where the case stands and what was decided, then list what is still open (questions not answered, changes asked for, missing files). Use only what the thread says; no markdown.`;
+
 export function claudeProvider(client = new Anthropic()): AiProvider {
   async function structured<T>(schema: z.ZodType<T>, system: string, text: string, maxTokens: number) {
     const res = await client.beta.messages.parse({
@@ -212,6 +223,14 @@ export function claudeProvider(client = new Anthropic()): AiProvider {
       if (res.stop_reason === 'refusal') throw new Error(`model declined (${res.stop_details?.category ?? 'no category'})`);
       if (res.stop_reason === 'max_tokens' || !res.parsed_output) throw new Error(`no usable answer (${res.stop_reason})`);
       return { ...res.parsed_output, model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+    },
+    async translate(i) {
+      const r = await structured(TranslateSchema, TRANSLATE_SYSTEM, `Translate into ${i.to === 'ar' ? 'Arabic' : 'English'}:\n<message>\n${i.text}\n</message>`, 2000);
+      return { text: r.out.text, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+    },
+    async summarizeCase(i) {
+      const r = await structured(CaseSummarySchema, CASE_SUMMARY_SYSTEM, `<case>\n${i.context}\n</case>\n\nWrite in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 3000);
+      return { ...r.out, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
     },
     async nerveProximity(i) {
       const [w, h] = modelSize(i.width, i.height);
@@ -332,6 +351,16 @@ export const fakeProvider: AiProvider = {
     }
     return { entries, summary: entries.length ? (ar ? `لقينا ${entries.length} بند في الملف. راجعهم قبل الحفظ.` : `Found ${entries.length} items. Check them before saving.`) : (ar ? 'مقدرناش نقرا بيانات طبية من الملف ده.' : 'No medical data could be read from this file.'),
       model: 'fake-reader', inputTokens: 0, outputTokens: 0 };
+  },
+  async translate(i) {
+    // The fake marks the language it "translated" into; the real model writes the translation.
+    return { text: `[${i.to.toUpperCase()}] ${i.text}`, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
+  },
+  async summarizeCase(i) {
+    const lines = i.context.split('\n').filter((l) => l.trim());
+    const head = lines.filter((l) => /^(Case|Stage|Design|Step)/.test(l)).slice(0, 4);
+    const open = lines.filter((l) => /\?\s*$|؟\s*$/.test(l)).map((l) => l.replace(/^[^:]+:\s*/, '')).slice(0, 5);
+    return { summary: head.join(' — ') || (i.locale === 'ar' ? 'لا يوجد ما يلخص بعد.' : 'Nothing to summarise yet.'), open_items: open, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
   },
   async nerveProximity(i) {
     const ar = i.locale === 'ar';
