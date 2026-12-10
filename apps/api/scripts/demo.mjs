@@ -156,6 +156,18 @@ for (const [buf, q] of [[await syntheticPanoramic(), 'name=opg-demo.png&kind=pan
   await O('PATCH', `/clinic/perio/${ex.id}`, { data });
   await O('POST', `/clinic/perio/${ex.id}/finalize`, {});
 }
-await O('POST', `/clinic/patients/${mona}/notes`, { complaint: 'ألم خفيف مع البارد في الضرس 36', findings: 'تسوس إطباقي بعيد في 36، اللثة حوالين 36 فيها نزيف خفيف', procedures: ['كشف', 'أشعة بانوراما'], plan: 'حشو كومبوزيت 36 ثم تنظيف جير', next_visit: 'الأسبوع الجاي' });
+const note = await O('POST', `/clinic/patients/${mona}/notes`, { complaint: 'ألم خفيف مع البارد في الضرس 36', findings: 'تسوس إطباقي بعيد في 36، اللثة حوالين 36 فيها نزيف خفيف', procedures: ['كشف', 'أشعة بانوراما'], plan: 'حشو كومبوزيت 36 ثم تنظيف جير', next_visit: 'الأسبوع الجاي' });
+
+// Patient app (FRD 17): the note shared with Mona, points and referral rewards on, Mona pays for her son Youssef,
+// and a second plan waiting for her to accept in the app.
+await O('PUT', `/clinic/patients/${mona}/notes/${note.id}/share`, { shared: true });
+await O('PUT', '/clinic/settings/loyalty', { loyalty: { enabled: true, points_per_100: 2, points_per_visit: 5, points_per_review: 0, money_per_point: 1, expiry_days: 365 }, referral_reward: 100 });
+const fam = await O('POST', '/clinic/families', { name: 'عائلة عادل', payer_patient_id: mona });
+await O('POST', `/clinic/families/${fam.id}/members`, { patient_id: pts[6].id });
+const plan2 = await O('POST', `/clinic/patients/${mona}/plans`, { title: 'تنظيف وتبييض', options: [
+  { label: 'تنظيف فقط', items: [{ procedure_id: P('SCALE') }] },
+  { label: 'تنظيف وتبييض', items: [{ procedure_id: P('SCALE') }, { procedure_id: P('WHITEN') }] },
+] }).catch(() => null);
+if (plan2) await O('POST', `/clinic/plans/${plan2.id}/present`, {});
 
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

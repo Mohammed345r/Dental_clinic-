@@ -6,6 +6,7 @@ import { Icon } from '../icons';
 import { fmtDate } from '../i18n';
 import { Link } from 'react-router-dom';
 import { DevicesCard } from './Devices';
+import { DataRequestsCard, LoyaltyCard, PatientAppCard, ReferralReportCard } from './AppSettings';
 
 const HOUR_CHOICES = [72, 48, 24, 12, 6, 3, 2, 1];
 const SLOT_CHOICES = [5, 10, 15, 20, 30, 60];
@@ -34,6 +35,10 @@ export function SettingsPage() {
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
         <PriceListCard key={`p${me!.branch.id}`} />
+        {can('ENG-BOOK') && <PatientAppCard />}
+        {(can('LOY-FAMILY') || can('LOY-REFER')) && <LoyaltyCard />}
+        {can('LOY-REFER') && <ReferralReportCard />}
+        {me!.user.is_owner && <DataRequestsCard />}
         {can('IMG-BRIDGE') && <DevicesCard key={`d${me!.branch.id}`} />}
         <SecurityCard />
         <SupportCard />

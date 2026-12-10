@@ -22,6 +22,7 @@ import { InventoryPage } from './pages/Inventory';
 import { BookingPage, ConsentSignPage, LetterPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { PrintPage } from './pages/Print';
 import { registerServiceWorker } from './offline';
+import { PatientApp } from './papp/PatientApp';
 
 registerServiceWorker();
 
@@ -30,6 +31,8 @@ function Routed() {
   const { pathname } = useLocation();
   // Patient-facing pages need no sign-in.
   // The HOLOOL team's console has its own sign-in.
+  // The patient app has its own sign-in (a one-time code to the mobile).
+  if (pathname === '/app' || pathname.startsWith('/app/')) return <PatientApp />;
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
   if (/^\/(book|r|v|l|consent|reset)(\/|$)/.test(pathname)) {
     return (

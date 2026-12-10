@@ -6,9 +6,9 @@ import { fmtDate, type Key } from '../../i18n';
 import { Icon } from '../../icons';
 import type { Patient } from '../PatientFile';
 
-interface Item { id: string; kind: string; term: string; label: string; detail: string | null; severity: string | null; source: string; verified: boolean; verified_by_name: string | null; recorded_at: string }
+interface Item { id: string; kind: string; term: string; label: string; detail: string | null; severity: string | null; source: string; verified: boolean; verified_by_name: string | null; recorded_at: string; data?: { value?: string; unit?: string; dental_alert?: string; via_ai?: boolean; file?: string } }
 
-const KINDS = ['allergy', 'condition', 'medication', 'surgery', 'lab', 'note'] as const;
+const KINDS = ['allergy', 'condition', 'medication', 'surgery', 'lab', 'radiology', 'report', 'vaccination', 'note'] as const;
 
 /** Codes the safety checks know (rx-rules, alert terms). "other" keeps the entry as free text. */
 const TERMS: Record<string, [string, string, string][]> = {
@@ -39,6 +39,8 @@ export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: 
       <section className="card stack" style={{ gridColumn: 'span 8' }}>
         {items && KINDS.map((k) => {
           const rows = items.filter((i) => i.kind === k);
+          // Kinds only patients' uploads bring in are shown when there is something.
+          if (!rows.length && (k === 'radiology' || k === 'report' || k === 'vaccination')) return null;
           return (
             <div key={k} className="domain">
               <h3>{t(`k_${k}` as Key)}</h3>
@@ -46,7 +48,8 @@ export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: 
                 <div className="rows">{rows.map((i) => (
                   <div key={i.id}>
                     <div className="grow">
-                      <b>{i.label}</b> {i.severity && <span className={`chip ${i.severity === 'high' ? 'chip-danger' : i.severity === 'moderate' ? 'chip-warning' : ''}`}>{t(`sev_${i.severity}` as Key)}</span>}
+                      <b>{i.label}</b>{i.data?.value && <span className="num"> · <bdi>{i.data.value} {i.data.unit ?? ''}</bdi></span>} {i.source === 'patient' && <span className="chip chip-sky">{t('pa_reported')}{i.data?.via_ai ? ' · AI' : ''}</span>} {i.severity && <span className={`chip ${i.severity === 'high' ? 'chip-danger' : i.severity === 'moderate' ? 'chip-warning' : ''}`}>{t(`sev_${i.severity}` as Key)}</span>}
+                      {i.data?.dental_alert && <div className="caption warning-t">{i.data.dental_alert}</div>}
                       <div className="caption muted">{fmtDate(i.recorded_at, locale)}{i.verified_by_name ? ` · ${i.verified_by_name}` : ''}{i.detail ? ` · ${i.detail}` : ''}</div>
                     </div>
                     {!i.verified && <span className="chip chip-warning">{t('unverified')}</span>}

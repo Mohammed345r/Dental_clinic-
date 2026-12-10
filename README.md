@@ -11,7 +11,7 @@ A subscription SaaS for dental clinics and groups: a public website, an admin co
 | Path | What |
 | --- | --- |
 | `apps/api` | Back end: Fastify + PostgreSQL (row-level security), TypeScript |
-| `apps/web` | Clinic web app: React + Vite, Arabic (RTL) and English |
+| `apps/web` | Clinic web app and the patient app (PWA under `/app`): React + Vite, Arabic (RTL) and English |
 | `apps/bridge` | Device bridge agent for clinic computers: watches imaging export folders and uploads captures |
 | `packages/design-system` | HOLOOL tokens, fonts, icons, photos and reference screens |
 

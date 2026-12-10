@@ -162,7 +162,7 @@ export async function scribeRoutes(app: FastifyInstance) {
   app.get('/patients/:id/notes', clinic(NOTES, async (db, ctx, req) => {
     const { id } = req.params as { id: string };
     await visiblePatient(db, ctx, id);
-    return (await db.query(`SELECT n.id, n.source, n.body, n.signed_at, n.appointment_id, u.name AS author, b.name AS branch
+    return (await db.query(`SELECT n.id, n.source, n.body, n.signed_at, n.appointment_id, n.shared_with_patient, u.name AS author, b.name AS branch
                               FROM clinical_notes n JOIN users u ON u.id = n.author_id JOIN branches b ON b.id = n.branch_id
                              WHERE n.patient_id = $1 ORDER BY n.signed_at DESC`, [id])).rows;
   }));

@@ -14,6 +14,7 @@ import { ImagingTab } from './patient/Imaging';
 import { PerioTab } from './patient/Perio';
 import { NotesTab } from './patient/Notes';
 import { ReferralsTab } from './patient/Referrals';
+import { AppPanel } from './patient/AppPanel';
 
 export interface Patient {
   id: string; record_no: string; first_name: string; last_name: string; mobile: string | null; email: string | null;
@@ -45,6 +46,7 @@ export function PatientFilePage() {
   const [params, setParams] = useSearchParams();
   const [p, setP] = useState<Patient | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [appOpen, setAppOpen] = useState(false);
   const tabs = TABS.filter((x) => can(x.module));
   const tab = (tabs.find((x) => x.key === params.get('tab')) ?? tabs[0])?.key;
 
@@ -71,8 +73,10 @@ export function PatientFilePage() {
             </div>
           </div>
         </div>
+        {(can('ENG-BOOK') || can('LOY-FAMILY')) && <button className="btn btn-outline btn-sm" onClick={() => setAppOpen(true)}><Icon name="patients" size="sm" />{t('pa_title')}</button>}
         <Link className="btn btn-outline btn-sm" to="/patients">{t('patients')}</Link>
       </header>
+      {appOpen && <AppPanel patient={p} onClose={() => setAppOpen(false)} />}
 
       {alerts.length > 0 && (
         <div className="alert-bar" role="alert">

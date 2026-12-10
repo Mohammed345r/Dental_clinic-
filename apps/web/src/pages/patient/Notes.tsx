@@ -13,7 +13,7 @@ import { useSpeech } from '../../speech';
 import type { Patient } from '../PatientFile';
 
 interface NoteBody { complaint: string; findings: string; procedures: string[]; plan: string; prescriptions: { drug: string; dose: string; frequency: string; duration: string }[]; next_visit: string }
-interface Note { id: string; source: 'manual' | 'scribe'; body: NoteBody; signed_at: string; author: string; branch: string }
+interface Note { id: string; source: 'manual' | 'scribe'; body: NoteBody; signed_at: string; author: string; branch: string; shared_with_patient?: boolean }
 interface Session {
   id: string; status: 'recording' | 'ended' | 'drafted' | 'signed' | 'discarded'; language: 'ar-EG' | 'ar-SA' | 'en-US'; transcript: string;
   consent_method: string; consent_by: string; draft: NoteBody | null; ai_error: string | null; minutes_charged: number; created_at: string; has_audio: boolean;
@@ -58,6 +58,13 @@ export function NotesTab({ patient }: { patient: Patient }) {
                 <b className="grow">{dt.format(new Date(n.signed_at))}</b>
                 {n.source === 'scribe' && <span className="chip chip-violet"><Icon name="ai-spark" size="sm" />{t('scr_badge')}</span>}
                 <span className="caption muted">{n.author} · {n.branch}</span>
+                {!readOnly && (
+                  <label className="row caption" style={{ gap: 6 }} title={t('pa_shareNote')}>
+                    <input type="checkbox" checked={!!n.shared_with_patient} onChange={async (e) => {
+                      try { await api(`/clinic/patients/${patient.id}/notes/${n.id}/share`, { method: 'PUT', body: { shared: e.target.checked } }); load(); } catch (x) { fail(x); }
+                    }} />{t('pa_shareNote')}
+                  </label>
+                )}
               </header>
               <NoteView b={n.body} />
             </article>

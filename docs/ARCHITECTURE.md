@@ -90,7 +90,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
-| 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
+| 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
@@ -263,4 +263,43 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   change says what it saw (`expected_status`); if someone else moved the visit meanwhile, or the server
   refuses a change, it becomes a conflict the user resolves from the banner: apply mine, or keep theirs
   (FR-OFF-02). Signing out empties the data kept on the device.
+
+## 19. Phase 3: patient app (FRD 17, ENG-BOOK, PLT-HIS, LOY-WALLET, LOY-FAMILY, LOY-REFER)
+
+- **One account per mobile** (FR-MOB-01, `routes/patient-app.ts`, `/v1/patient`). A six-digit code by SMS
+  (5 per number an hour, 5 tries, 10 minutes) signs in; sessions are platform rows (`patient_sessions`)
+  and the token is of kind `patient`, which the clinic guards refuse. The account belongs to no clinic.
+- **Profiles** (FR-MOB-02/03). `patient_links` joins the account to clinic records (tenant RLS): by a
+  one-time invitation from the patient's file (link and QR, sent by WhatsApp or SMS, 7 days), or by the
+  clinic's reception QR (`/app/c/<slug>`), which finds the record by the verified mobile and first name or
+  opens a new one. Whoever pays for a family (`families.payer_patient_id`) also sees the members' records;
+  these links follow the family as the clinic changes it. Each call names a profile (`/p/:link/...`), runs
+  in that clinic's transaction and offers only what the clinic's package includes; a clinic in read-only
+  access can be read but not changed from the app.
+- **What the app does**: home with the next visit (confirm, reschedule, cancel), booking against the same
+  free slots as online booking (rescheduling books the new time and cancels the old one in one
+  transaction), the file as the clinic keeps it plus the visit notes the dentist shares (FR-MED-02) and
+  radiographs, prescriptions, treatment plans accepted and signed in the app (`acceptPlan`, channel
+  `app`), consent forms, statement, wallet and points, family balances (payer only) and transfers
+  (FR-FAM-05), the referral link and its rewards, privacy and data requests, and a printable summary
+  (FR-MED-10). The web app is a PWA under `/app`, in the phone's language at first.
+- **The patient's own entries** (FR-MED-03..08). Conditions, allergies, medications, tests, surgeries,
+  reports and vaccinations live on the account (`patient_entries`, platform RLS). An uploaded PDF or photo
+  is read by the AI (`readHealthDocument`) into proposed entries, each with a dental alert where it matters
+  (HbA1c, anticoagulants, bisphosphonates, platelets...); nothing is saved until the patient confirms.
+  Entries are copied into every clinic the patient shares their file with (`medical_items.source =
+  'patient'`, unverified, `patient_entry_id`), raise alerts there marked as patient-reported, and the
+  dentist verifies them; an edit clears the verification, and hiding, deleting or stopping sharing takes
+  them out. A payer adds entries to a family member's file.
+- **Loyalty and referrals** (FR-FAM-02/03, FR-RFP-01..04, `services/loyalty.ts`). The owner sets points
+  per 100 paid and per visit, the value of a point and when points expire (Settings → Points and
+  referrals). Points are earned on payments (not the wallet's own money) and on completed visits, and their
+  value goes into the wallet; expired points take their value back (hourly). A new patient who comes by a
+  referral link or code is tagged with the referrer, and the referrer's wallet gets the clinic's reward
+  when that patient first pays. The referral report shows who brought whom and what was paid.
+- **Privacy** (FR-MOB-06/07). Marketing, recording and sharing consents are kept on the record with their
+  time; the patient can stop sharing their own entries with a clinic. Export and deletion requests reach
+  the owner (Settings → Patient data requests) who closes them; deleting the account removes the
+  patient's own entries, ends every session and link, and sends each clinic a deletion request, since
+  clinics keep the records the law requires.
 
