@@ -130,4 +130,11 @@ for (let i = 0; i < 30; i++) {
 }
 await hook(people[3][2], '3');
 await hook(people[2][2], 'تمام');
+// Imaging: a drawn panoramic (not a real patient) and an occlusal photo, in Mona's file.
+const { syntheticPanoramic, occlusalPhoto } = await import('./demo-images.mjs');
+for (const [buf, q] of [[await syntheticPanoramic(), 'name=opg-demo.png&kind=panoramic'], [await occlusalPhoto(), 'name=occlusal.jpg&kind=intraoral_photo']]) {
+  const r = await fetch(`${B}/clinic/patients/${mona}/images?${q}`, { method: 'POST', body: buf, headers: { authorization: `Bearer ${token}`, 'x-branch-id': br, 'content-type': 'application/octet-stream' } });
+  if (!r.ok) throw new Error(`image upload ${r.status} ${await r.text()}`);
+}
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

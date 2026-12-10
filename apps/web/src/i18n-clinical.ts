@@ -61,6 +61,7 @@ export const clinical = {
   years: { ar: 'سنة', en: 'yrs' },
   tab_medical: { ar: 'التاريخ المرضي', en: 'Medical history' },
   tab_chart: { ar: 'خريطة الأسنان', en: 'Tooth chart' },
+  tab_imaging: { ar: 'الأشعة والصور', en: 'X-rays & photos' },
   tab_plans: { ar: 'خطط العلاج', en: 'Treatment plans' },
   tab_billing: { ar: 'الحساب', en: 'Account' },
   tab_rx: { ar: 'الروشتات والإقرارات', en: 'Prescriptions & consent' },

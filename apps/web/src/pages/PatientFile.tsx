@@ -10,6 +10,7 @@ import { ChartTab } from './patient/Chart';
 import { PlansTab } from './patient/Plans';
 import { BillingTab } from './patient/Billing';
 import { RxTab } from './patient/Rx';
+import { ImagingTab } from './patient/Imaging';
 
 export interface Patient {
   id: string; record_no: string; first_name: string; last_name: string; mobile: string | null; email: string | null;
@@ -20,6 +21,7 @@ export interface Alert { id: string; kind: string; term: string; label: string; 
 const TABS = [
   { key: 'medical', module: 'PLT-HIS' },
   { key: 'chart', module: 'CLN-ODO' },
+  { key: 'imaging', module: 'IMG-CLOUD' },
   { key: 'plans', module: 'TPL-PLAN' },
   { key: 'billing', module: 'RCM-BILL' },
   { key: 'rx', module: 'CLN-RX' },
@@ -87,6 +89,7 @@ export function PatientFilePage() {
 
       {tab === 'medical' && <MedicalTab patient={p} onChange={loadAlerts} />}
       {tab === 'chart' && <ChartTab patient={p} />}
+      {tab === 'imaging' && <ImagingTab patient={p} />}
       {tab === 'plans' && <PlansTab patient={p} />}
       {tab === 'billing' && <BillingTab patient={p} />}
       {tab === 'rx' && <RxTab patient={p} onChange={loadAlerts} />}

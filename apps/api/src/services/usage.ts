@@ -8,7 +8,8 @@ export async function usage(db: Db, tenantId: string) {
            (SELECT count(*) FROM users WHERE tenant_id = $1 AND is_active)::int AS staff_users,
            (SELECT coalesce(sum(chairs), 0) FROM branches WHERE tenant_id = $1 AND is_active)::int AS chairs,
            (SELECT count(*) FROM patients WHERE tenant_id = $1 AND is_active AND NOT is_demo)::int AS active_patients,
-           (SELECT count(*) FROM outbox WHERE tenant_id = $1 AND counted AND sent_at >= date_trunc('month', now()))::int AS messages`, [tenantId])).rows[0];
+           (SELECT count(*) FROM outbox WHERE tenant_id = $1 AND counted AND sent_at >= date_trunc('month', now()))::int AS messages,
+           round((SELECT coalesce(sum(bytes), 0) FROM images WHERE tenant_id = $1 AND deleted_at IS NULL) / 1e9, 6)::float AS storage_gb`, [tenantId])).rows[0];
   return r as Record<LimitKey, number>;
 }
 

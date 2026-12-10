@@ -163,3 +163,24 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   open as support), package editor with the package rules, add-ons and coupons, role templates,
   modules, leads, and platform settings.
 
+## 15. Phase 2: imaging (IMG-CLOUD, FR-BRG-02, FR-CLD-01/03)
+
+- **Files.** `lib/storage.ts` keeps files under `<tenant>/images/<id>/`: a local folder in development,
+  any S3-compatible store in production (`S3_BUCKET`, `S3_ENDPOINT`, keys), signed with AWS Signature V4
+  (checked against AWS's published example). Storage counts against the package's `storage_gb`.
+- **Upload.** `POST /v1/clinic/patients/:id/images?name=…` with the file as the body. The format is read
+  from the content (DICOM, JPEG, PNG, TIFF; STL, PLY, OBJ by name). The original is kept byte for byte;
+  a preview (PNG for radiographs, JPEG for photos, ≤3000 px) and a 320 px thumbnail are made with sharp.
+  DICOM: uncompressed and JPEG-baseline pixel data are windowed as the device set them (or stretched
+  between percentiles), MONOCHROME1 is inverted, a volume previews its middle slice; pixel spacing,
+  modality, study date and device are kept. Other compressions keep the original without a preview.
+  A second copy of the same file for the same patient, or a retry with the same `client_ref`, returns the
+  first image (FR-CLD-02).
+- **Access.** Images belong to the patient, so they follow patient visibility: every branch the patient
+  is linked to, for users assigned there (FR-CLD-01). `<img>` cannot send a bearer token, so the API hands
+  out links signed for ten minutes (`/v1/files/images/:id/:variant?exp&sig`). Removal hides the image,
+  keeps the file, needs a reason and is audited.
+- **Viewer** (patient file, X-rays & photos tab): drag-and-drop or camera upload, timeline by date,
+  zoom and pan, brightness, contrast, invert, length in mm (DICOM spacing or calibration on a known
+  length), arrows and labels saved with the image, and two images side by side.
+

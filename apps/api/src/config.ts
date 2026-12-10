@@ -15,5 +15,16 @@ export const config = {
   /** The outbox worker runs in the API process unless OUTBOX_WORKER=off (e.g. when a separate worker runs). */
   outboxWorker: process.env.OUTBOX_WORKER !== 'off',
   outboxIntervalMs: Number(process.env.OUTBOX_INTERVAL_MS ?? 15_000),
+  /** Files (images, scans, audio). S3-compatible storage when S3_BUCKET is set, else a local folder. */
+  storageDir: process.env.STORAGE_DIR ?? new URL('../storage/', import.meta.url).pathname,
+  s3: {
+    bucket: process.env.S3_BUCKET ?? '',
+    region: process.env.S3_REGION ?? 'us-east-1',
+    endpoint: process.env.S3_ENDPOINT ?? '',            // e.g. https://<account>.r2.cloudflarestorage.com; empty for AWS
+    accessKeyId: process.env.S3_ACCESS_KEY_ID ?? '',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? '',
+  },
+  /** Largest file one upload may carry (a CBCT volume is the big case). */
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB ?? 500),
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(','),
 };

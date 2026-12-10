@@ -7,3 +7,4 @@ coverage
 # Local hand-off copies
 *.bundle
 holool-dental-src.zip
+apps/api/storage/

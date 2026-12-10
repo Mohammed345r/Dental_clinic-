@@ -252,7 +252,7 @@ function SupportCard() {
               <button key={k} type="button" role="radio" aria-checked={scope === k} className={scope === k ? 'on' : ''} onClick={() => setScope(k)}>{t(k === 'read' ? 'supportRead' : 'supportFull')}</button>
             ))}
           </div>
-          <button className="btn btn-primary" onClick={grant}>{t('supportGrant')}</button>
+          <button className="btn btn-ink" onClick={grant}>{t('supportGrant')}</button>
         </div>
       )}
       {v.sessions.length > 0 && (
