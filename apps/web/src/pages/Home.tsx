@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { warmToday } from '../offline';
 import { api } from '../api';
 import { useApp } from '../app-context';
 import { Icon } from '../icons';
@@ -61,6 +62,7 @@ export function HomePage() {
           api<Dentist[]>('/clinic/schedule/dentists'),
         ]);
         setAppts(a.filter((x) => x.status !== 'cancelled')); setQueue(w); setDentists(d);
+        warmToday(a.filter((x) => x.status !== 'cancelled').map((x) => x.patient_id));
       } catch (e) { fail(e); }
     })();
     const h = setInterval(() => setTick((x) => x + 1), 60_000);

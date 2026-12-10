@@ -22,6 +22,8 @@ import { AiUnavailable } from './services/ai.js';
 import { perioRoutes } from './routes/perio.js';
 import { scribeRoutes } from './routes/scribe.js';
 import { publicLetterRoutes, referralRoutes } from './routes/referrals.js';
+import { adminDeviceRoutes, agentRoutes, bridgeRoutes } from './routes/bridge.js';
+import { scanRoutes } from './routes/scans.js';
 import { bookingRoutes, engagementRoutes, hookRoutes, replyRoutes } from './routes/engagement.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
@@ -74,6 +76,10 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(scribeRoutes, { prefix: '/v1/clinic' });
   await app.register(referralRoutes, { prefix: '/v1/clinic' });
   await app.register(publicLetterRoutes, { prefix: '/v1/public' });
+  await app.register(bridgeRoutes, { prefix: '/v1/clinic' });
+  await app.register(scanRoutes, { prefix: '/v1/clinic' });
+  await app.register(agentRoutes, { prefix: '/v1/bridge' });
+  await app.register(adminDeviceRoutes, { prefix: '/v1/admin' });
   await app.register(fileRoutes, { prefix: '/v1/files' });
   await app.register(dashboardRoutes, { prefix: '/v1/clinic' });
   await app.register(walletRoutes, { prefix: '/v1/clinic' });

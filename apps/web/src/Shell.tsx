@@ -4,6 +4,9 @@ import { NavLink } from 'react-router-dom';
 import { useApp } from './app-context';
 import { fmtDate } from './i18n';
 import { Icon, LogoMark } from './icons';
+import { errorText } from './i18n-errors';
+import { drop, retry, useOffline } from './offline';
+import type { Key } from './i18n';
 
 interface NavItem { to: string; label: Parameters<ReturnType<typeof useApp>['t']>[0]; icon: string; show: boolean; count?: number | null }
 
@@ -78,10 +81,54 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="grow">{t(me.support.readOnly ? 'supportBannerRead' : 'supportBannerFull')} <b>{fmtDate(me.support.until, locale)} {new Date(me.support.until).toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</b></span>
           </div>
         )}
+        <OfflineBar />
         <SubscriptionBanner />
         {children}
       </main>
     </div>
+  );
+}
+
+/** FR-OFF-01/02: offline notice, changes waiting on this device, and conflicts to resolve. */
+function OfflineBar() {
+  const { t, locale, me } = useApp();
+  const { online, items } = useOffline();
+  const [open, setOpen] = useState(false);
+  const mine = items.filter((q) => q.user === me!.user.id);
+  const waiting = mine.filter((q) => q.state === 'waiting').length;
+  const conflicts = mine.filter((q) => q.state === 'conflict');
+  if (online && !mine.length) return null;
+  return (
+    <>
+      <div className={`banner ${conflicts.length ? 'danger' : online ? 'info' : 'warning'}`} role="status">
+        <Icon name="cloud-sync" />
+        <span className="grow">{!online && <b>{t('off_offline')} </b>}
+          {waiting > 0 && <>{t(online ? 'off_syncing' : 'off_waiting')} <b className="num">{waiting}</b></>}
+          {!online && !waiting && t('off_hint')}
+          {conflicts.length > 0 && <> {t('off_conflicts')} <b className="num">{conflicts.length}</b></>}</span>
+        {conflicts.length > 0 && <button className="btn btn-sm btn-outline" onClick={() => setOpen(true)}>{t('off_resolve')}</button>}
+      </div>
+      {open && conflicts.length > 0 && (
+        <Dialog title={t('off_conflictsTitle')} onClose={() => setOpen(false)}>
+          <div className="stack">
+            <p className="caption muted" style={{ margin: 0 }}>{t('off_conflictsHint')}</p>
+            <div className="rows">{conflicts.map((q) => (
+              <div key={q.id} style={{ alignItems: 'flex-start' }}>
+                <span className="grow"><b>{t(q.label as Key)}</b>
+                  <span className="caption muted" style={{ display: 'block' }}>{fmtDate(q.at, locale)} {new Date(q.at).toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="small" style={{ display: 'block', color: 'var(--danger)' }}>{q.error?.code === 'changed_elsewhere'
+                    ? `${t('off_changed')} ${t(`st_${(q.error.details as { current: string }).current}` as Key)}`
+                    : errorText({ code: q.error?.code ?? 'error', message: q.error?.message ?? '' }, locale)}</span></span>
+                <span className="row" style={{ gap: 6 }}>
+                  <button className="btn btn-sm btn-ink" onClick={() => { retry(q, true).then(() => window.dispatchEvent(new Event('holool:flush'))); }}>{t(q.error?.code === 'changed_elsewhere' ? 'off_applyMine' : 'off_retry')}</button>
+                  <button className="btn btn-sm btn-outline" onClick={() => drop(q.id)}>{t(q.error?.code === 'changed_elsewhere' ? 'off_keepTheirs' : 'off_drop')}</button>
+                </span>
+              </div>
+            ))}</div>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 

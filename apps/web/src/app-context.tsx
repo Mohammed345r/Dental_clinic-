@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, session } from './api';
+import { clearOfflineData, flush, type Queued } from './offline';
 import { fmtMoney, translate, type Key, type Locale } from './i18n';
 import { errorText } from './i18n-errors';
 
@@ -61,6 +62,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
+  // FR-OFF-02: send the changes kept offline when the internet is back, and every half minute.
+  const userId = me?.user.id ?? null;
+  useEffect(() => {
+    if (!userId) return;
+    const send = async (q: Queued) => {
+      const res = await fetch(`/v1${q.path}`, {
+        method: q.method, body: q.body !== undefined ? JSON.stringify(q.body) : undefined,
+        headers: { 'content-type': 'application/json', 'idempotency-key': q.id, ...(session.token ? { authorization: `Bearer ${session.token}` } : {}), ...(q.branch ? { 'x-branch-id': q.branch } : {}) },
+      });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    const go = () => { flush(send, userId); };
+    go();
+    const h = setInterval(go, 30_000);
+    window.addEventListener('holool:flush', go);
+    return () => { clearInterval(h); window.removeEventListener('holool:flush', go); };
+  }, [userId]);
   useEffect(() => {
     const out = () => { setMe(null); bump((x) => x + 1); };
     window.addEventListener('holool:signed-out', out);
@@ -82,9 +100,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLocale: (l) => { setLocaleState(l); if (me) api('/clinic/me', { method: 'PATCH', body: { locale: l } }).catch(() => {}); },
     setBranch: (id) => { session.setBranch(id); reload(); },
     reload,
-    signOut: () => { api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); session.setToken(null); session.setBranch(null); setMe(null); },
+    signOut: () => { api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); clearOfflineData(); session.setToken(null); session.setBranch(null); setMe(null); },
     toast,
-    fail: (e) => toast(e instanceof ApiError ? errorText(e, locale) : t('error'), true),
+    // A change kept for later is not a failure: say so plainly.
+    fail: (e) => e instanceof ApiError && e.code === 'offline_queued' ? toast(t('off_queued')) : toast(e instanceof ApiError ? errorText(e, locale) : t('error'), true),
   };
 
   if (loading) return null;

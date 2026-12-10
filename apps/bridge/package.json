@@ -1,0 +1,11 @@
+{
+  "name": "@holool/bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HOLOOL Dental device bridge: uploads files exported by imaging devices into the patient open at the chair",
+  "type": "module",
+  "bin": { "holool-bridge": "bin/holool-bridge.mjs" },
+  "main": "agent.mjs",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node bin/holool-bridge.mjs run" }
+}

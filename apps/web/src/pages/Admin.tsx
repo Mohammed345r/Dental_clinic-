@@ -43,7 +43,7 @@ export function AdminApp() {
   useEffect(() => { const h = () => setSignedIn(false); window.addEventListener('holool:admin-out', h); return () => window.removeEventListener('holool:admin-out', h); }, []);
   if (!signedIn) return <AdminLogin onIn={() => setSignedIn(true)} />;
   const nav: [string, Key, string][] = [['clinics', 'ad_clinics', 'clinic'], ['packages', 'ad_packages', 'payments'], ['addons', 'ad_addons', 'supplies'],
-    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
+    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
   return (
     <div className="app">
       <aside className="rail" aria-label={t('adminConsole')}>
@@ -63,6 +63,7 @@ export function AdminApp() {
           <Route path="addons" element={<AddonsCoupons />} />
           <Route path="roles" element={<RoleTemplates />} />
           <Route path="modules" element={<Modules />} />
+          <Route path="devices" element={<Devices />} />
           <Route path="leads" element={<Leads />} />
           <Route path="settings" element={<PlatformSettings />} />
           <Route path="*" element={<Navigate to="/admin/clinics" replace />} />
@@ -432,6 +433,60 @@ function Modules() {
           <td className="small">{m.domain}</td><td className="small">{m.kind}</td><td><span className={`chip ${m.status === 'NEW' ? 'chip-blue' : m.status === 'BETA' ? 'chip-warning' : ''}`}>{m.status}</span></td>
           <td className="ltr small muted">{m.requires.join(', ') || '—'}</td></tr>)}</tbody>
       </table></section>
+    </>
+  );
+}
+
+// ───────────────────────────── Imaging device list (FR-BRG-03)
+const DKINDS = ['sensor', 'panoramic', 'cbct', 'intraoral_camera', 'intraoral_scanner', 'cad'] as const;
+const PROTOS = ['folder', 'dicom', 'twain', 'stl', 'ply', 'obj', 'vendor_api'] as const;
+const IKINDS = ['bitewing', 'periapical', 'panoramic', 'cephalometric', 'intraoral_photo', 'extraoral_photo', 'cbct', 'scan', 'other'] as const;
+interface Dev { id?: string; kind: string; vendor: string; model: string; protocols: string[]; integration: 'open' | 'vendor'; default_kind: string; folder_hint: string | null; notes: string | null; is_active: boolean; in_use?: number }
+
+function Devices() {
+  const { t, fail, toast } = useApp();
+  const [rows, load] = useAdm<Dev[]>('/admin/devices');
+  const [edit, setEdit] = useState<Dev | null>(null);
+  async function save(e: FormEvent) {
+    e.preventDefault(); if (!edit) return;
+    const { id, in_use: _u, ...body } = edit as Dev & { created_at?: string };
+    delete (body as { created_at?: string }).created_at;
+    try { await adm(id ? `/admin/devices/${id}` : '/admin/devices', { method: id ? 'PUT' : 'POST', body }); toast(t('saved')); setEdit(null); load(); } catch (x) { fail(x); }
+  }
+  return (
+    <>
+      <PageTop title={t('ad_devices')} sub={t('ad_devicesHint')} action={<button className="btn btn-ink" onClick={() => setEdit({ kind: 'sensor', vendor: '', model: '', protocols: ['folder'], integration: 'open', default_kind: 'periapical', folder_hint: null, notes: null, is_active: true })}><Icon name="plus" size="sm" />{t('add')}</button>} />
+      <section className="card stack"><table className="tbl">
+        <thead><tr><th>{t('ad_kind')}</th><th>{t('brg_device')}</th><th>{t('brg_protocols')}</th><th>{t('ad_devFolder')}</th><th>{t('ad_inUse')}</th><th /></tr></thead>
+        <tbody>{(rows ?? []).map((d) => <tr key={d.id} style={d.is_active ? undefined : { opacity: .55 }}>
+          <td><span className="chip">{t(`dk_${d.kind}` as Key)}</span></td><td><b>{d.vendor}</b> {d.model}{d.integration === 'vendor' && <span className="chip chip-warning" style={{ marginInlineStart: 6 }}>{t('brg_vendorApi')}</span>}</td>
+          <td className="ltr small">{d.protocols.join(', ')}</td><td className="ltr small muted">{d.folder_hint ?? '—'}</td><td className="num">{d.in_use}</td>
+          <td><button className="btn btn-sm btn-outline" onClick={() => setEdit(d)}>{t('edit')}</button></td></tr>)}</tbody>
+      </table></section>
+      {edit && (
+        <Dialog title={edit.id ? `${edit.vendor} ${edit.model}` : t('add')} onClose={() => setEdit(null)}>
+          <form className="stack" onSubmit={save}>
+            <div className="row">
+              <label className="lbl grow">{t('ad_kind')}<select className="input" value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>{DKINDS.map((k) => <option key={k} value={k}>{t(`dk_${k}` as Key)}</option>)}</select></label>
+              <label className="lbl grow">{t('ad_devDefault')}<select className="input" value={edit.default_kind} onChange={(e) => setEdit({ ...edit, default_kind: e.target.value })}>{IKINDS.map((k) => <option key={k} value={k}>{t(`ik_${k}` as Key)}</option>)}</select></label>
+            </div>
+            <div className="row">
+              <label className="lbl grow">{t('ad_vendor')}<input className="input" required value={edit.vendor} onChange={(e) => setEdit({ ...edit, vendor: e.target.value })} /></label>
+              <label className="lbl grow">{t('ad_model')}<input className="input" required value={edit.model} onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></label>
+            </div>
+            <fieldset className="row" style={{ flexWrap: 'wrap', gap: 6, border: 0, padding: 0, margin: 0 }}><legend className="lbl">{t('brg_protocols')}</legend>{PROTOS.map((p) => (
+              <label key={p} className={`chip ${edit.protocols.includes(p) ? 'chip-blue' : ''}`} style={{ cursor: 'pointer' }}><input type="checkbox" style={{ marginInlineEnd: 4 }} checked={edit.protocols.includes(p)}
+                onChange={() => setEdit({ ...edit, protocols: edit.protocols.includes(p) ? edit.protocols.filter((x) => x !== p) : [...edit.protocols, p] })} /><span className="ltr">{p}</span></label>))}</fieldset>
+            <label className="lbl">{t('ad_devFolder')}<input className="input ltr" dir="ltr" value={edit.folder_hint ?? ''} onChange={(e) => setEdit({ ...edit, folder_hint: e.target.value || null })} /></label>
+            <label className="lbl">{t('ad_devNotes')}<textarea className="input" rows={2} value={edit.notes ?? ''} onChange={(e) => setEdit({ ...edit, notes: e.target.value || null })} /></label>
+            <div className="row" style={{ gap: 16 }}>
+              <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={edit.integration === 'vendor'} onChange={(e) => setEdit({ ...edit, integration: e.target.checked ? 'vendor' : 'open' })} />{t('brg_vendorApi')}</label>
+              <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={edit.is_active} onChange={(e) => setEdit({ ...edit, is_active: e.target.checked })} />{t('ad_devActive')}</label>
+            </div>
+            <div className="acts"><button type="button" className="btn btn-outline" onClick={() => setEdit(null)}>{t('cancel')}</button><button className="btn btn-ink" disabled={!edit.protocols.length}>{t('save')}</button></div>
+          </form>
+        </Dialog>
+      )}
     </>
   );
 }

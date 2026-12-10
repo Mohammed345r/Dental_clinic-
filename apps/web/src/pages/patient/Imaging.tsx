@@ -12,6 +12,9 @@ import { fmtDate, type Key } from '../../i18n';
 import { Icon } from '../../icons';
 import { Dialog } from '../../Shell';
 import type { Patient } from '../PatientFile';
+import { ChairCapture } from '../Devices';
+import { MESH_FORMATS, MeshView } from './MeshView';
+import { CasePackageDialog } from './CasePackage';
 
 export const KINDS = ['bitewing', 'periapical', 'panoramic', 'cephalometric', 'intraoral_photo', 'extraoral_photo', 'cbct', 'scan', 'other'] as const;
 type Ann =
@@ -46,13 +49,14 @@ async function uploadFile(patientId: string, f: File, kind: string, retakeOf?: s
 }
 
 export function ImagingTab({ patient }: { patient: Patient }) {
-  const { t, fail, toast, readOnly, locale } = useApp();
+  const { t, fail, toast, readOnly, locale, can } = useApp();
   const [list, setList] = useState<Img[] | null>(null);
   const [kind, setKind] = useState('');
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [open, setOpen] = useState<string[] | null>(null);
   const [drag, setDrag] = useState(false);
+  const [pkg, setPkg] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const load = () => api<Img[]>(`/clinic/patients/${patient.id}/images`).then(setList).catch(fail);
@@ -82,7 +86,7 @@ export function ImagingTab({ patient }: { patient: Patient }) {
     for (const i of list ?? []) { const k = i.taken_at.slice(0, 10); m.set(k, [...(m.get(k) ?? []), i]); }
     return [...m.entries()];
   }, [list]);
-  const toggle = (id: string) => setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2));
+  const toggle = (id: string) => setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-40));
 
   return (
     <section className="card stack" aria-labelledby="img-t"
@@ -91,7 +95,9 @@ export function ImagingTab({ patient }: { patient: Patient }) {
       <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
         <h2 className="card-t grow" id="img-t">{t('tab_imaging')}</h2>
         {picked.length === 2 && <button className="btn btn-ink btn-sm" onClick={() => setOpen(picked)}>{t('img_compare')}</button>}
+        {picked.length > 0 && can('IMG-SCAN') && !readOnly && <button className="btn btn-outline btn-sm" onClick={() => setPkg(true)}><Icon name="supplies" size="sm" />{t('cp_title')} <span className="num">({picked.length})</span></button>}
         {picked.length > 0 && <button className="btn btn-sm" onClick={() => setPicked([])}>{t('cancel')}</button>}
+        {can('IMG-BRIDGE') && <ChairCapture patientId={patient.id} onCapture={load} />}
         <select className="input" style={{ width: 170 }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t('img_kind')} disabled={readOnly}>
           <option value="">{t('img_kindAuto')}</option>
           {KINDS.map((k) => <option key={k} value={k}>{t(`ik_${k}` as Key)}</option>)}
@@ -106,7 +112,7 @@ export function ImagingTab({ patient }: { patient: Patient }) {
       <div className={`img-drop ${drag ? 'on' : ''}`} hidden={!drag && (list?.length ?? 0) > 0}>
         <Icon name="cloud-sync" size="lg" /><b>{t('img_dropHere')}</b><span className="caption muted">{t('img_formats')}</span>
       </div>
-      {picked.length === 1 && <p className="caption muted" style={{ margin: 0 }}>{t('img_pickSecond')}</p>}
+      {picked.length === 1 && <p className="caption muted" style={{ margin: 0 }}>{t(can('IMG-SCAN') ? 'img_pickMore' : 'img_pickSecond')}</p>}
       {groups.map(([day, imgs]) => (
         <div key={day} className="stack" style={{ gap: 8 }}>
           <h3 className="caption muted" style={{ margin: 0 }}>{fmtDate(day, locale)}</h3>
@@ -130,6 +136,7 @@ export function ImagingTab({ patient }: { patient: Patient }) {
         </div>
       ))}
       {list && !list.length && !drag && null}
+      {pkg && list && <CasePackageDialog patientId={patient.id} imgs={picked.map((id) => list.find((x) => x.id === id)!).filter(Boolean)} onClose={() => { setPkg(false); setPicked([]); }} />}
       {open && list && <Viewer imgs={open.map((id) => list.find((x) => x.id === id)!).filter(Boolean)} onClose={() => { setOpen(null); setPicked([]); }} onChanged={load} />}
     </section>
   );
@@ -151,6 +158,7 @@ function Viewer({ imgs, onClose, onChanged }: { imgs: Img[]; onClose: () => void
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={t('img_viewer')}>
       <div className="viewer-bar">
+        {imgs.every((i) => MESH_FORMATS.has(i.format)) ? <span className="grow" /> : <>
         <div className="seg dark" role="radiogroup" aria-label={t('img_tools')}>
           {tools.map(([k, label, icon]) => (
             <button key={k} type="button" role="radio" aria-checked={tool === k} className={tool === k ? 'on' : ''} onClick={() => setTool(k)} title={t(label)}>
@@ -162,7 +170,7 @@ function Viewer({ imgs, onClose, onChanged }: { imgs: Img[]; onClose: () => void
         <label className="vslider">{t('img_contrast')}<input type="range" min={30} max={300} value={adj.c} onChange={(e) => setAdj({ ...adj, c: +e.target.value })} /></label>
         <button type="button" className={`btn btn-sm ${adj.inv ? 'btn-ink' : 'btn-outline-dark'}`} aria-pressed={adj.inv} onClick={() => setAdj({ ...adj, inv: !adj.inv })}>{t('img_invert')}</button>
         <button type="button" className="btn btn-sm btn-outline-dark" onClick={() => setAdj({ b: 100, c: 100, inv: false })}>{t('img_reset')}</button>
-        <span className="grow" />
+        <span className="grow" /></>}
         <button type="button" className="btn btn-sm btn-outline-dark" onClick={onClose} aria-label={t('close')}>✕</button>
       </div>
       <div className={`viewer-panes n${imgs.length}`}>
@@ -298,6 +306,7 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
   const filter = `brightness(${adj.b}%) contrast(${adj.c}%)${adj.inv ? ' invert(1)' : ''}`;
   return (
     <div className={`pane ${active ? 'active' : ''}`}>
+      {MESH_FORMATS.has(img.format) ? <div className="stage" onPointerDown={onFocus}><MeshView url={img.urls.original} format={img.format} label={`${t(`ik_${img.kind}` as Key)} ${fmtDate(img.taken_at, locale)}`} /></div> :
       <div ref={box} className={`stage tool-${tool}`} onWheel={wheel} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="layer" style={{ width: W, height: H, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
           {img.urls.preview
@@ -323,7 +332,7 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
             ))}
           </svg>
         </div>
-      </div>
+      </div>}
       <aside className="pane-side stack">
         <div className="row" style={{ gap: 8 }}>
           <select className="input input-sm grow" value={meta.kind} disabled={readOnly} onChange={(e) => setMeta({ ...meta, kind: e.target.value })} aria-label={t('img_kind')}>

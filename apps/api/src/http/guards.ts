@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Db } from '../db/pool.js';
 import { withPlatform, withTenant } from '../db/tx.js';
-import { forbidden, unauthorized } from '../lib/errors.js';
+import { conflict, forbidden, unauthorized } from '../lib/errors.js';
 import { verifyToken } from '../lib/tokens.js';
 import { requestContext } from '../lib/request-context.js';
 import { tenantEntitlements, userAccess, type Entitlements, type UserAccess } from '../services/access.js';
@@ -82,8 +82,25 @@ export function clinic<T>(
         }
       }
       const support = s.support_user_id ? { userId: s.support_user_id, readOnly: s.support_scope !== 'full', until: new Date(s.expires_at).toISOString() } : null;
-      return requestContext.run({ viaSupport: s.support_user_id ?? null },
+      // FR-OFF-02: a change sent again (after a dropped answer, or from the offline queue) answers as the first time did.
+      // The answer is stored in the same transaction as the change, so either both happened or neither did.
+      const idem = !READ_METHODS.has(req.method) && typeof req.headers['idempotency-key'] === 'string' && /^[\w-]{8,100}$/.test(req.headers['idempotency-key'])
+        ? `${tenantId}:${req.headers['idempotency-key']}` : null;
+      if (idem) {
+        const prev = (await db.query('SELECT status, body, method, url FROM idempotency_keys WHERE key = $1 AND user_id = $2', [idem, claims.sub])).rows[0];
+        if (prev) {
+          if (prev.method !== req.method || prev.url !== req.url) throw conflict('idempotency_key_reused', 'This key was used for another change');
+          reply.status(prev.status).header('idempotent-replay', 'true');
+          return prev.body ? JSON.parse(prev.body) : null;
+        }
+      }
+      const result = await requestContext.run({ viaSupport: s.support_user_id ?? null },
         () => handler(db, { ...ua, tenantId, userId: claims.sub, sessionId: s.id, ent, support }, req, reply));
+      if (idem && !reply.sent && (result === undefined || result === null || typeof result === 'object') && !Buffer.isBuffer(result)) {
+        await db.query('INSERT INTO idempotency_keys (key, tenant_id, user_id, method, url, status, body) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',
+          [idem, tenantId, claims.sub, req.method, req.url, reply.statusCode, result == null ? '' : JSON.stringify(result)]);
+      }
+      return result;
     });
   };
 }

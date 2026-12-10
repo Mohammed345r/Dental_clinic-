@@ -62,8 +62,10 @@ export async function patientRoutes(app: FastifyInstance) {
       `SELECT p.*, array(SELECT branch_id FROM patient_branches WHERE patient_id = p.id) AS branch_ids
          FROM patients p WHERE p.id = $2 AND ($3 OR ${VISIBLE})`, [ctx.visibleBranchIds, id, ctx.isOwner])).rows[0];
     if (!row) throw notFound('Patient not found');
-    // FR-SEC-03: every read of a patient file is audited.
-    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'patient.read', entity: 'patient', entityId: id });
+    // FR-SEC-03: every read of a patient file is audited. The app keeping today's files for offline use
+    // (FR-OFF-01) is still a read by this user, recorded under its own name so it is not mistaken for opening the file.
+    const action = req.headers['x-holool-prefetch'] === 'offline' ? 'patient.offline_copy' : 'patient.read';
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action, entity: 'patient', entityId: id });
     return row;
   }));
 

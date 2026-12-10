@@ -672,3 +672,17 @@ rect.fnd-draft { fill: none; stroke: #a78bfa; stroke-dasharray: 4 3; }
 .sheet-imgs figure { margin: 0; break-inside: avoid; }
 .sheet-imgs img { width: 100%; max-height: 80mm; object-fit: contain; background: #000; }
 .sheet-imgs figcaption { font-size: 10pt; color: #475569; margin-top: 2mm; }
+
+/* Imaging devices (bridge) */
+.live-dot { width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--line-strong); flex: none; }
+.live-dot.on { background: var(--success); box-shadow: 0 0 0 3px var(--success-tint); }
+.pair-code { font-size: 36px; line-height: 44px; font-weight: 700; letter-spacing: .12em; text-align: center; padding: 14px; border-radius: var(--radius-md); background: var(--surface-200); }
+.code-box { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--ink); color: var(--surface-000); white-space: pre-wrap; word-break: break-all; }
+
+/* Intraoral scans (three.js) */
+.mesh { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, #334155, #0f172a); cursor: grab; }
+.mesh-host, .mesh-host canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.mesh-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--on-ink-muted); }
+.mesh-bar { position: absolute; inset-inline: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--radius-md); background: rgba(15,23,42,.72); color: #fff; }
+.mesh-bar .btn-outline { color: #fff; border-color: rgba(255,255,255,.4); background: transparent; }
+.mesh-bar .muted { color: rgba(255,255,255,.7); }

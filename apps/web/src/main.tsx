@@ -21,6 +21,9 @@ import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
 import { BookingPage, ConsentSignPage, LetterPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { PrintPage } from './pages/Print';
+import { registerServiceWorker } from './offline';
+
+registerServiceWorker();
 
 function Routed() {
   const { me } = useApp();

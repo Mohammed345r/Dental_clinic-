@@ -89,7 +89,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 0.1 Hardening | Two-factor (authenticator app, SMS or e-mail code), password reset, rate limits, support access with the owner's consent, setup checklist, demo data and trial reminders (FR-TRI-01..03), payment gateways (Stripe, Moyasar, Paymob), WhatsApp Cloud / Infobip / Unifonic / SendGrid with delivery receipts, Admin console UI (§14) | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | **Done** (tax e-invoicing, ETA and ZATCA, moves to phase 4) |
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
-| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **In progress:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17) done; bridge agent, scans, offline next |
+| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
@@ -232,3 +232,35 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   letter prints or sends; editing takes it back to draft (FR-REFL-02). Sending by e-mail or WhatsApp
   queues a message with a private link (`/l/:token`, 90 days) where the colleague reads and prints the
   letter with the images; the link shows the patient's name and age but not the file number.
+
+## 18. Phase 2d: device bridge, scans, offline mode (IMG-BRIDGE, IMG-SCAN, PLT-OFFLINE)
+
+- **Bridge agent** (`apps/bridge`, no dependencies, Node 20+). Every sensor, panoramic, CBCT, camera,
+  scanner and CAD program can export to a folder, so the agent watches folders rather than drivers
+  (FR-BRG-03). The clinic makes a one-time code in Settings → Imaging devices (8 digits, 10 minutes, one
+  use); `holool-bridge pair <server> <code>` trades it for the agent's own token (stored hashed). Settings
+  then says which device sits at which chair, served by which computer and exporting to which folder; the
+  Admin keeps the device list (`device_models`, Admin → Imaging devices). `holool-bridge run` asks for its
+  folders every minute (the heartbeat: online, version, files waiting), watches them with fs.watch and a
+  3-second scan, waits for a file to stop growing, and uploads it with its SHA-256 as `client_ref`.
+  Files already in a folder when it is first watched are not sent. The file goes to the patient someone
+  opened at that chair ("Capture at chair" in the patient's imaging tab, `chair_focus`, FR-BRG-01); with
+  nobody open, or no internet, the agent keeps the file and retries with backoff, and a retry never makes
+  a second image (FR-CLD-02). Removing the computer in Settings stops its token at once.
+- **Scans** (FR-SCN-01). STL, PLY and OBJ are stored as originals and open in a three.js viewer (turn,
+  zoom, wireframe), loaded only when a scan is opened. **Case package** (FR-SCN-02, `routes/scans.ts`):
+  pick scans and photos, fill the lab prescription (restoration, teeth, material, shade, date, notes) and
+  download one ZIP (`lib/zip.ts`) with the original files, `prescription.txt` and `case.json`, which
+  exocad, 3Shape or a lab opens. The patient appears by initials and record number only. The design comes
+  back as an ordinary STL/PLY/OBJ upload; linking it to a lab case comes with section 15 (phase 4).
+- **Offline** (FR-OFF-01/02). A service worker (`public/sw.js`) keeps the app shell and the clinic data
+  read today (per branch, up to 36 hours) and answers from them when the network is down; the home page
+  quietly reads today's patients' files so they are there too (audited as `patient.offline_copy`).
+  Check-in and visit status, chart entries, notes, medical history and payments made offline are kept in
+  IndexedDB (`src/offline.ts`) and sent in order on reconnection. Every change the app sends carries an
+  `Idempotency-Key`; the API stores the answer in the same transaction as the change
+  (`idempotency_keys`, kept 7 days), so a change whose answer was lost is never done twice. A status
+  change says what it saw (`expected_status`); if someone else moved the visit meanwhile, or the server
+  refuses a change, it becomes a conflict the user resolves from the banner: apply mine, or keep theirs
+  (FR-OFF-02). Signing out empties the data kept on the device.
+

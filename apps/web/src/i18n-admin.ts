@@ -88,4 +88,13 @@ export const adminCopy = {
   ad_trialReminders: { ar: 'تذكير قبل نهاية التجربة', en: 'Trial ending reminders' },
   ad_trialRemindersHint: { ar: 'صاحب العيادة بيوصله إيميل في كل يوم من دول، فيه لينك الاشتراك.', en: 'The owner gets an e-mail with a checkout link on each of these days.' },
   ad_daysBefore: { ar: 'أيام قبل النهاية', en: 'Days before the end' },
+  ad_devices: { ar: 'أجهزة الأشعة', en: 'Imaging devices' },
+  ad_devicesHint: { ar: 'الأجهزة اللي العيادات تقدر تختارها لكل كرسي.', en: 'The devices clinics can pick for each chair.' },
+  ad_devFolder: { ar: 'فولدر التصدير المعتاد', en: 'Usual export folder' },
+  ad_devDefault: { ar: 'نوع الصورة الافتراضي', en: 'Default image type' },
+  ad_inUse: { ar: 'مستخدم في', en: 'In use' },
+  ad_vendor: { ar: 'الشركة', en: 'Vendor' },
+  ad_model: { ar: 'الموديل', en: 'Model' },
+  ad_devActive: { ar: 'متاح للعيادات', en: 'Available to clinics' },
+  ad_devNotes: { ar: 'ملاحظات', en: 'Notes' },
 } as const;

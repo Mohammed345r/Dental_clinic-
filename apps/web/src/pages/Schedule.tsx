@@ -1,7 +1,7 @@
 /** Day view by chair or by dentist, booking, status moves and the waiting room (FR-SCH-01..03). */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../api';
+import { ApiError, api } from '../api';
 import { useApp } from '../app-context';
 import { Dialog, PageTop } from '../Shell';
 import { Icon } from '../icons';
@@ -344,9 +344,12 @@ function ApptDialog({ appt, onClose, onChanged }: { appt: Appt; onClose: () => v
     if (status === 'cancelled' && !cancelling) { setCancelling(true); return; }
     setBusy(true);
     try {
-      await api(`/clinic/schedule/appointments/${appt.id}/status`, { method: 'POST', body: { status, reason: status === 'cancelled' ? reason : undefined } });
+      await api(`/clinic/schedule/appointments/${appt.id}/status`, { method: 'POST', body: { status, reason: status === 'cancelled' ? reason : undefined, expected_status: appt.status } });
       toast(t(`st_${status}` as Key)); onChanged();
-    } catch (e) { fail(e); } finally { setBusy(false); }
+    } catch (e) {
+      fail(e);
+      if (e instanceof ApiError && e.code === 'offline_queued') onClose(); // kept on this device; the banner shows it waiting
+    } finally { setBusy(false); }
   }
   return (
     <Dialog title={appt.patient_name} onClose={onClose}>

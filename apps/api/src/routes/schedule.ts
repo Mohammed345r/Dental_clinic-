@@ -164,8 +164,13 @@ export async function scheduleRoutes(app: FastifyInstance) {
     const b = z.object({
       status: z.enum(['confirmed', 'arrived', 'in_chair', 'completed', 'no_show', 'cancelled']),
       reason: z.string().min(2).max(300).optional(),
+      // FR-OFF-02: a change made offline says what it saw; if someone else moved the visit since, the user decides.
+      expected_status: z.string().max(20).optional(),
     }).parse(req.body);
     const before = await loadAppt(db, ctx, id);
+    if (b.expected_status && before.status !== b.expected_status && before.status !== b.status) {
+      throw conflict('changed_elsewhere', 'Someone changed this visit while you were offline', { current: before.status, wanted: b.status });
+    }
     await changeStatus(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, reminders: ctx.ent.modules.has('ENG-REM') },
       before, b.status, b.reason, 'clinic');
     const after = await loadAppt(db, ctx, id);

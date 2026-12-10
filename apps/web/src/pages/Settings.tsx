@@ -5,6 +5,7 @@ import { PageTop } from '../Shell';
 import { Icon } from '../icons';
 import { fmtDate } from '../i18n';
 import { Link } from 'react-router-dom';
+import { DevicesCard } from './Devices';
 
 const HOUR_CHOICES = [72, 48, 24, 12, 6, 3, 2, 1];
 const SLOT_CHOICES = [5, 10, 15, 20, 30, 60];
@@ -19,7 +20,7 @@ interface Booking {
 
 /** Owner settings: reminder timing (FR-REM-01) and online booking for the current branch (FR-BOOK-02). */
 export function SettingsPage() {
-  const { t, me } = useApp();
+  const { t, me, can } = useApp();
   // The setup checklist links to a card here (#prices, #branches, #reminders).
   useEffect(() => {
     if (!location.hash) return;
@@ -33,6 +34,7 @@ export function SettingsPage() {
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
         <PriceListCard key={`p${me!.branch.id}`} />
+        {can('IMG-BRIDGE') && <DevicesCard key={`d${me!.branch.id}`} />}
         <SecurityCard />
         <SupportCard />
         <BranchesCard />
