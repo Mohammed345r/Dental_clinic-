@@ -1,4 +1,5 @@
 /** Day view by chair or by dentist, booking, status moves and the waiting room (FR-SCH-01..03). */
+import { NoShowChip } from './FollowUp';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
@@ -8,11 +9,19 @@ import { Icon } from '../icons';
 import { fmtDate, fmtTime, minutesIn, ymdIn, zonedToUtc, type Key } from '../i18n';
 import { PatientPicker, type PatientLite } from '../ui';
 
+/** FR-NSH-01: the booking's risk against the clinic's threshold. */
+export const nsLevel = (a: Pick<Appt, 'noshow_risk' | 'noshow_threshold'>) => {
+  if (a.noshow_risk == null) return null;
+  const th = a.noshow_threshold ?? 0.35;
+  return a.noshow_risk >= th ? 'high' : a.noshow_risk >= th * 0.6 ? 'medium' : 'low';
+};
+
 export interface Appt {
   id: string; patient_id: string; dentist_id: string; chair: number; starts_at: string; ends_at: string;
   category: string; status: string; note: string | null; cancel_reason: string | null; arrived_at: string | null;
   patient_name: string; record_no: string; dentist_name: string; procedure_ar: string | null; procedure_en: string | null;
   waiting_minutes?: number; procedure_id?: string | null;
+  noshow_risk?: number | null; noshow_threshold?: number | null; noshow_factors?: { factors: { key: string; weight: number }[] } | null;
   source?: string; confirmed_via?: 'clinic' | 'reply' | 'link' | null; reschedule_requested_at?: string | null;
 }
 interface Dentist { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] | null }
@@ -211,7 +220,7 @@ export function SchedulePage() {
                             {...dragProps(a, (x) => x * (e - s))} data-movable={movable(a) || undefined}
                             style={{ insetInlineStart: pct(s), width: `calc(${pct(axisFrom + e - s)} - 4px)` }} onClick={() => dragProps.wasDrag() || setOpen(a)}
                             aria-label={`${a.patient_name} ${fmtTime(a.starts_at, locale, tz)}`}>
-                            <b>{a.reschedule_requested_at && <i className="ap-flag" title={t('rescheduleRequested')} />}{a.patient_name}</b>
+                            <b>{a.reschedule_requested_at && <i className="ap-flag" title={t('rescheduleRequested')} />}{nsLevel(a) === 'high' && ['booked', 'confirmed'].includes(a.status) && <i className="ap-flag ns" title={t('ns_high')} />}{a.patient_name}</b>
                             <span>{a.source === 'online' && <>{t('online')} · </>}{fmtTime(a.starts_at, locale, tz)} · {by === 'chair' ? a.dentist_name : `${t('chair')} ${a.chair}`}</span>
                             {proc && <span>{proc}</span>}
                           </button>
@@ -358,6 +367,7 @@ function ApptDialog({ appt, onClose, onChanged }: { appt: Appt; onClose: () => v
         {appt.status === 'confirmed' && appt.confirmed_via && <span className="small muted">{t('confirmedBy')} {t(`via_${appt.confirmed_via}` as Key)}</span>}
         {appt.source === 'online' && <span className="chip chip-violet">{t('online')}</span>}
         {appt.reschedule_requested_at && <span className="chip chip-warning dot">{t('rescheduleRequested')}</span>}
+        {['booked', 'confirmed'].includes(appt.status) && <NoShowChip risk={appt.noshow_risk ?? null} level={nsLevel(appt)} factors={appt.noshow_factors?.factors} />}
         <span className="grow" /><span className="muted ltr small">{appt.record_no}</span>
       </div>
       <div className="rows small">

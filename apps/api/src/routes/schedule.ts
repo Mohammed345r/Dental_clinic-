@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { linkPatientToBranch, visiblePatient } from '../services/patients.js';
 import { afterVisit } from '../services/loyalty.js';
+import { afterBooking, offerFreedSlot } from '../services/intelligence.js';
 import { afterVisitMessages, cancelVisitMessages, scheduleVisitMessages, visitNotice } from '../services/outbox.js';
 
 const M = 'OPS-SCHED';
@@ -24,7 +25,7 @@ export const NEXT: Record<string, string[]> = {
 const APPT_SELECT = `
   SELECT a.id, a.branch_id, a.patient_id, a.dentist_id, a.chair, lower(a.during) AS starts_at, upper(a.during) AS ends_at,
          a.category, a.procedure_id, a.note, a.status, a.cancel_reason, a.arrived_at, a.seated_at, a.source,
-         a.confirmed_via, a.reschedule_requested_at,
+         a.confirmed_via, a.reschedule_requested_at, a.noshow_risk::float AS noshow_risk, a.noshow_factors, (SELECT (t.noshow->>'threshold')::float FROM tenants t WHERE t.id = a.tenant_id) AS noshow_threshold,
          p.first_name || ' ' || p.last_name AS patient_name, p.record_no, u.name AS dentist_name,
          pr.name_ar AS procedure_ar, pr.name_en AS procedure_en
     FROM appointments a
@@ -123,6 +124,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
        b.category ?? proc?.category ?? 'checkup', b.procedure_id ?? null, b.note ?? null, ctx.userId])).rows[0].id;
     await linkPatientToBranch(db, ctx.tenantId, b.patient_id, ctx.branchId);
     if (ctx.ent.modules.has('ENG-REM')) await scheduleVisitMessages(db, id); // FR-REM-01
+    await afterBooking(db, id, ctx.ent); // FR-NSH-01/02
     const a = await loadAppt(db, ctx, id);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'appointment.book', entity: 'appointment', entityId: id, after: a });
     reply.status(201);
@@ -229,6 +231,7 @@ export async function changeStatus(
             confirmed_via = CASE WHEN $2 = 'confirmed' THEN $4 ELSE confirmed_via END
       WHERE id = $1`, [before.id, status, reason ?? null, via]);
   if (status === 'cancelled' || status === 'no_show') await cancelVisitMessages(db, before.id);
+  if (status === 'cancelled') await offerFreedSlot(db, before.id); // FR-NSH-03
   if (who.reminders && status === 'cancelled' && via === 'clinic') await visitNotice(db, before.id, 'appt_cancelled');
   if (who.reminders && status === 'completed') await afterVisitMessages(db, before.id);
   if (status === 'completed') await afterVisit(db, who.tenantId, before.id, who.actorKind === 'user' ? who.actorId : null); // FR-FAM-03

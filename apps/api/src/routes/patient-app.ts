@@ -11,6 +11,7 @@
  * patient-reported, into the clinics the patient shares their file with (FR-MED-05/06); the clinic's AI
  * checks read them from there (FR-MED-07/08).
  */
+import { afterBooking } from '../services/intelligence.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -346,6 +347,7 @@ export async function patientAppRoutes(app: FastifyInstance) {
        VALUES ($1,$2,$3,$4,$5,tstzrange($6,$7),$8,$9,'online',$10) RETURNING id`,
       [c.link.tenant_id, br.id, c.link.patient_id, slot.dentist_id, slot.chair, b.starts_at, end, p.category, p.id, randomBytes(18).toString('base64url')])).rows[0].id;
     if (c.ent.modules.has('ENG-REM')) await scheduleVisitMessages(db, id);
+    await afterBooking(db, id, c.ent);
     await audit(db, { tenantId: c.link.tenant_id, actorKind: 'patient', actorId: c.link.patient_id, action: 'appointment.book_app', entity: 'appointment', entityId: id,
       after: { branch: br.id, dentist: slot.dentist_id, starts_at: b.starts_at, procedure: p.id, replaces: b.replaces ?? null } });
     reply.status(201);

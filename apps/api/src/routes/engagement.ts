@@ -2,6 +2,7 @@
  * Patient engagement: replies to reminders (FR-REM-02), the clinic's message log and
  * settings (FR-REM-01/03), and online booking (FR-BOOK-01..03).
  */
+import { afterBooking } from '../services/intelligence.js';
 import type { FastifyInstance } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -371,6 +372,7 @@ export async function bookingRoutes(app: FastifyInstance) {
          VALUES ($1,$2,$3,$4,$5,tstzrange($6,$7),$8,$9,'online',$10) RETURNING id`,
         [t.id, br.id, patient.id, slot.dentist_id, slot.chair, b.starts_at, end, p.category, p.id, randomBytes(18).toString('base64url')])).rows[0].id;
       if (t.ent.modules.has('ENG-REM')) await scheduleVisitMessages(db, id); // FR-BOOK-03
+      await afterBooking(db, id, t.ent);
       await audit(db, { tenantId: t.id, actorKind: 'patient', actorId: patient.id, action: 'appointment.book_online', entity: 'appointment', entityId: id,
         after: { branch: br.id, dentist: slot.dentist_id, starts_at: b.starts_at, procedure: p.id } });
       const v = (await db.query(`${VISIT} WHERE a.id = $1`, [id])).rows[0];

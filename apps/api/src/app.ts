@@ -1,5 +1,6 @@
 import { einvoiceRoutes, publicPayRoutes } from './routes/einvoice.js';
 import { insuranceRoutes } from './routes/insurance.js';
+import { intelligenceRoutes, publicSlotRoutes, reportingRoutes } from './routes/intelligence.js';
 import { operationsRoutes } from './routes/operations.js';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -95,5 +96,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(publicPayRoutes, { prefix: '/v1/public' });
   await app.register(insuranceRoutes, { prefix: '/v1/clinic' });
   await app.register(operationsRoutes, { prefix: '/v1/clinic' });
+  await app.register(intelligenceRoutes, { prefix: '/v1/clinic' });
+  await app.register(publicSlotRoutes, { prefix: '/v1/public' });
+  await app.register(reportingRoutes, { prefix: '/v1/reporting' });
   return app;
 }

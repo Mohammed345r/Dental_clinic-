@@ -22,7 +22,10 @@ import { InventoryPage } from './pages/Inventory';
 import { InsurancePage } from './pages/Insurance';
 import { LabPage } from './pages/Lab';
 import { FinancePage } from './pages/Finance';
-import { BookingPage, ConsentSignPage, LetterPage, PayPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { BookingPage, ConsentSignPage, LetterPage, PayPage, SlotOfferPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { InsightsPage } from './pages/Insights';
+import { HuddlePage } from './pages/Huddle';
+import { FollowUpPage } from './pages/FollowUp';
 import { PrintPage } from './pages/Print';
 import { InvoicePrintPage } from './pages/InvoicePrint';
 import { registerServiceWorker } from './offline';
@@ -38,7 +41,7 @@ function Routed() {
   // The patient app has its own sign-in (a one-time code to the mobile).
   if (pathname === '/app' || pathname.startsWith('/app/')) return <PatientApp />;
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
-  if (/^\/(book|r|v|l|consent|reset|pay)(\/|$)/.test(pathname)) {
+  if (/^\/(book|r|v|l|consent|reset|pay|slot)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
@@ -48,6 +51,7 @@ function Routed() {
         <Route path="/l/:token" element={<LetterPage />} />
         <Route path="/reset/:token" element={<ResetPasswordPage />} />
         <Route path="/pay/:token" element={<PayPage />} />
+        <Route path="/slot/:token" element={<SlotOfferPage />} />
       </Routes>
     );
   }
@@ -73,6 +77,9 @@ function Routed() {
         <Route path="/subscription" element={<SubscriptionPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/insights" element={<InsightsPage />} />
+        <Route path="/huddle" element={<HuddlePage />} />
+        <Route path="/follow-up" element={<FollowUpPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

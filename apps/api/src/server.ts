@@ -14,6 +14,7 @@ if (config.outboxWorker) startOutboxWorker(config.outboxIntervalMs, (e) => app.l
 
 // Subscription lifecycle, trial reminders and scribe audio retention (FR-SUB-04, FR-TRI-03, FR-SCR-04). Idempotent; hourly is plenty.
 if (config.outboxWorker) {
+  const { sendDueHuddles } = await import('./services/intelligence.js');
   const { withPlatform } = await import('./db/tx.js');
   const { runLifecycle } = await import('./services/lifecycle.js');
   const { purgeScribeAudio } = await import('./routes/scribe.js');
@@ -29,6 +30,7 @@ if (config.outboxWorker) {
   const { processEinvoices } = await import('./services/einvoice.js');
   const { pollClaims, checkUpcoming } = await import('./services/insurance.js');
   const { postDueInstalments } = await import('./services/operations.js');
+  const { sendDueHuddles } = await import('./services/intelligence.js');
   const { withPlatform } = await import('./db/tx.js');
   setInterval(() => {
     processEinvoices().catch((e) => app.log.error(e, 'einvoice worker'));
@@ -36,5 +38,6 @@ if (config.outboxWorker) {
     pollClaims().catch((e) => app.log.error(e, 'claims worker'));
     withPlatform((db) => checkUpcoming(db)).catch((e) => app.log.error(e, 'eligibility worker'));
     withPlatform((db) => postDueInstalments(db)).catch((e) => app.log.error(e, 'ortho instalments worker'));
+    sendDueHuddles().catch((e) => app.log.error(e, 'huddle worker')); // FR-HUD-02
   }, 60_000).unref();
 }

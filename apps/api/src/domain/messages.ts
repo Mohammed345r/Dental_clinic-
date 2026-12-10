@@ -72,6 +72,22 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `أهلًا ${s(p.name)}، ده نصيبك المتوقع من خطة "${s(p.plan)}" بعد تغطية ${s(p.payer)}: ${s(p.lines)}. أي سؤال كلّم ${s(p.clinic)}.`,
     en: (p) => `Hi ${s(p.name)}, your expected share of the plan "${s(p.plan)}" after ${s(p.payer)} cover: ${s(p.lines)}. Questions? Contact ${s(p.clinic)}.`,
   },
+  huddle: {
+    ar: (p) => `صباح الخير — اجتماع الصباح في ${s(p.branch)} (${s(p.date)}):\n${s(p.lines_ar)}\n${s(p.link)}`,
+    en: (p) => `Good morning — huddle for ${s(p.branch)} (${s(p.date)}):\n${s(p.lines_en)}\n${s(p.link)}`,
+  },
+  slot_offer: {
+    ar: (p) => `${s(p.first_name)}، فيه ميعاد فضي في ${s(p.clinic)} يوم ${s(p.when)} مع ${s(p.dentist)}. أول واحد يأكد ياخده: ${s(p.link)}`,
+    en: (p) => `${s(p.first_name)}, a time opened up at ${s(p.clinic)} on ${s(p.when)} with ${s(p.dentist)}. First to confirm gets it: ${s(p.link)}`,
+  },
+  treatment_followup: {
+    ar: (p) => `${s(p.first_name)}، لسه فاضل في خطة علاجك في ${s(p.clinic)}: ${s(p.items)}. احجز الجلسة الجاية: ${s(p.book_link)}`,
+    en: (p) => `${s(p.first_name)}, your treatment plan at ${s(p.clinic)} still has: ${s(p.items)}. Book your next visit: ${s(p.book_link)}`,
+  },
+  deposit_request: {
+    ar: (p) => `${s(p.first_name)}، لتثبيت موعدك ${s(p.when)} في ${s(p.clinic)} ادفع عربون ${s(p.amount)} من هنا: ${s(p.link)}`,
+    en: (p) => `${s(p.first_name)}, to hold your visit on ${s(p.when)} at ${s(p.clinic)}, please pay a ${s(p.amount)} deposit here: ${s(p.link)}`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

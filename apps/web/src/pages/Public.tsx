@@ -462,3 +462,44 @@ export function PayPage() {
     </PublicFrame>
   );
 }
+
+interface SlotOffer { clinic: string; branch: string; dentist: string; first_name: string; starts_at: string; timezone: string; procedure_ar: string | null; procedure_en: string | null; status: 'open' | 'taken' | 'declined' | 'yours' }
+
+/** FR-NSH-03: a freed time offered to a waiting patient. The first to confirm books it. */
+export function SlotOfferPage() {
+  const { token = '' } = useParams();
+  const { t, locale } = useApp();
+  const [o, setO] = useState<SlotOffer | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { api<SlotOffer>(`/public/slot/${token}`).then(setO).catch(() => setMissing(true)); }, [token]);
+  const answer = async (a: 'accept' | 'decline') => {
+    setBusy(true); setErr('');
+    try { setO(await api<SlotOffer>(`/public/slot/${token}`, { method: 'POST', body: { answer: a } })); }
+    catch (x) {
+      if (x instanceof ApiError && x.code === 'slot_taken') setO((v) => (v ? { ...v, status: 'taken' } : v));
+      else setErr(x instanceof ApiError ? errorText(x, locale) : t('error'));
+    } finally { setBusy(false); }
+  };
+  if (missing) return <PublicFrame title="HOLOOL Dental"><div className="card empty"><p>{t('visitNotFound')}</p></div></PublicFrame>;
+  if (!o) return null;
+  const chip = o.status === 'yours' ? 'chip-mint' : o.status === 'open' ? 'chip-blue' : 'chip-white';
+  return (
+    <PublicFrame title={o.clinic}>
+      <h2 style={{ margin: 0 }}>{o.first_name}، {t('slot_title')}</h2>
+      <VisitCard v={o} tz={o.timezone} chip={<span className={`chip ${chip}`}>{o.status === 'yours' ? t('so_taken') : o.status === 'open' ? t('so_open') : t('so_expired')}</span>}>
+        {o.status === 'open' && (
+          <div className="acts">
+            <button className="btn btn-white" disabled={busy} onClick={() => answer('accept')}>{t('slot_take')}</button>
+            <button className="btn btn-on-ink" disabled={busy} onClick={() => answer('decline')}>{t('slot_decline')}</button>
+          </div>
+        )}
+      </VisitCard>
+      {o.status === 'yours' && <div className="banner info" role="status">{t('slot_yours')}</div>}
+      {o.status === 'taken' && <div className="banner warning" role="status">{t('slot_gone')}</div>}
+      {o.status === 'declined' && <div className="banner info" role="status">{t('slot_declined')}</div>}
+      {err && <div className="banner danger" role="alert">{err}</div>}
+    </PublicFrame>
+  );
+}

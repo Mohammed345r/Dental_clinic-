@@ -752,3 +752,17 @@ a.banner { text-decoration: none; }
 .tbl tr.clickable { cursor: pointer; }
 .tbl tr.clickable:hover td { background: var(--brand); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+/* Phase 5: insights — KPI cards, grouped trend bars, forecast net bars, legend */
+.kc { display: flex; flex-direction: column; gap: 6px; }
+.kc .fig { margin-top: 4px; }
+.bars.tall { height: 160px; gap: 4px; margin-top: 0; }
+.bars .g { flex: 1; display: flex; gap: 2px; align-items: flex-end; height: 100%; min-width: 0; }
+.bars .g i { flex: 1; }
+.bars i.alt { background: var(--brand-strong); opacity: 0.35; }
+.bars i.neg { background: var(--danger); opacity: 0.7; }
+.bars.split { gap: 2px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: -1px; }
+.flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.ap-flag.ns { background: var(--danger); }

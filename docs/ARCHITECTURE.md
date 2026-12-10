@@ -92,7 +92,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
-| 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
+| 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | 5a done (§23); 5b prediction models next |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
 ## 10. Business decisions
@@ -409,3 +409,21 @@ Margin is reported by procedure, dentist or branch for any date range. Orthodont
 Revenue is recognised straight-line over the treatment months, separately from billing. A completed contract recognises the rest in its last month; a cancelled one recognises only what was billed. The report per month shows billed, recognised and deferred revenue.
 
 **Packaging.** Lab cases are in every package that has OPS-LAB. Commission, true cost and orthodontic contracts are add-ons (ADDON-COMM, ADDON-COST, ADDON-ORTHO), as are denial management and the insurance Q&A (ADDON-DENY, ADDON-AIC). The Group package includes them all. Every route checks the module and returns `module_not_subscribed` otherwise.
+
+## 23. Phase 5a: practice intelligence (BI-KPI, BI-HUDDLE, BI-MISSED, BI-FCST, BI-NOSHOW, BI-GROUP; FRD §10)
+
+Migration `018_intelligence.sql`; pure rules in `domain/intelligence.ts`, queries in `services/intelligence.ts`, routes in `routes/intelligence.ts`.
+
+**KPIs (BI-KPI).** Eight figures for any range, branch, dentist and procedure: production, collections, new patients, case acceptance, average plan value, no-show rate, chair utilisation and recall return. Each is compared with the period of the same length just before it. Collections filtered by dentist or procedure use the same oldest-first matching as commission. A dentist without BI-GROUP who is not the owner always sees only their own figures (FR-KPI-03).
+
+**Morning huddle (BI-HUDDLE).** One row per visit of the day with what the team should raise: balance owed, accepted treatment not yet booked, overdue recall, insurance not verified, birthday, medical alert and high no-show risk. The owner chooses a send time and the roles that receive it. The 60-second worker sends it once per branch per day on WhatsApp (`huddle_sends`).
+
+**Missed treatment (BI-MISSED).** Accepted or presented plan items with no future booking, ranked by value × likelihood of acceptance × (1 + urgency). Each patient can get a reminder (WhatsApp or SMS) or have a call logged with its outcome.
+
+**No-show prediction and smart fill (BI-NOSHOW).** Every new booking (desk, online or app) gets a score from model `ns-1.0`. The score is a logistic over the patient's history, late cancels, whether they are new, lead time, channel, hour and day, and the factors are stored with it. Above the clinic's threshold the booking gets an extra reminder three hours before and, if the clinic chooses, a deposit link. When a visit more than two hours ahead is cancelled, up to five matching patients from the waitlist get a link. The first to accept gets the slot (row lock; the others see `slot_taken`).
+
+**Cash forecast (BI-FCST).** 52 weeks, starting Saturday. Money in comes from bookings (price × (1 − no-show risk)), accepted plans (85% over 12 weeks), orthodontic instalments, insurance due 30 days after submission, and a run rate for new work. Money out is recurring costs plus lab costs. Saved what-if scenarios (more dentists or chairs, price change, extra monthly cost) are compared side by side with the current position. Owner only.
+
+**Group and reporting (BI-GROUP).** Branch comparison with ranks and a CSV export, plus dataset downloads (charges, receipts, appointments, plans, patients — without names or phones). Owners can create API keys (`hk_…`, shown once, stored as SHA-256) for the read-only reporting API at `/v1/reporting` (branches, KPIs, datasets).
+
+**Packaging.** Pro has KPIs, huddle and missed treatment. Forecast, no-show and group are add-ons (ADDON-FCST, ADDON-NOSHOW, ADDON-GROUP), all included in the Group package.

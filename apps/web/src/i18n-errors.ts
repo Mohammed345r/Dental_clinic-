@@ -98,6 +98,10 @@ export const ERRORS_AR: Record<string, string> = {
   validation: 'فيه بيانات ناقصة أو مش صحيحة',
   ai_unavailable: 'القراءة بالذكاء الاصطناعي مش متاحة دلوقتي',
   no_preview: 'الملف ده مفيهوش صورة تتقري',
+  group_only: 'عرض كل الفروع محتاج صلاحية تجميع الفروع',
+  roles_required: 'اختار مين يوصله الملخص',
+  already_waiting: 'المريض ده موجود في قائمة الانتظار',
+  deposit_amount_required: 'حدد قيمة العربون',
 };
 
 /** The message to show for a failed request, in the user's language. */

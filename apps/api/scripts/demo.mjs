@@ -25,6 +25,9 @@ const br = me.branch.id;
 const O = (m, p, b) => call(token, m, p, b, br);
 await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4, city: 'القاهرة', address: '١٢ شارع عباس العقاد، مدينة نصر', phone: '+20 2 2401 5566' });
 
+// Phase 5: forecast, no-show prediction and branch roll-up bought as add-ons, before any visit is booked so each booking is scored.
+for (const code of ['ADDON-FCST', 'ADDON-NOSHOW', 'ADDON-GROUP']) await O('POST', '/clinic/subscription/addons', { addon_code: code });
+
 const hours = (from, to) => ({ [br]: [0, 1, 2, 3, 4, 6].map((day) => ({ day, from, to })) });
 await O('PUT', `/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-11223', specialty: 'علاج جذور', working_hours: hours('10:00', '18:00') });
 const roles = await O('GET', '/clinic/roles');
@@ -205,5 +208,24 @@ await O('PUT', `/clinic/commission/schemes/${hala}`, { basis: 'collection', pct:
 await O('PUT', '/clinic/settings/costing', { chair_hour: 450 });
 const twoMonthsAgo = (() => { const d = new Date(); d.setUTCMonth(d.getUTCMonth() - 2); return d.toISOString().slice(0, 10); })();
 await O('POST', `/clinic/patients/${pts[6].id}/ortho`, { kind: 'aligners', title: 'تقويم شفاف للفكين', dentist_id: hala, contract_value: 24000, down_payment: 4000, instalments: 20, months: 18, start_date: twoMonthsAgo });
+
+// Phase 5: what the clinic pays every month, a what-if, the huddle on WhatsApp, the waitlist and outreach on unscheduled work.
+await O('POST', '/clinic/recurring-costs', { label: 'إيجار الفرع الرئيسي', amount: 35000, every: 'month' });
+await O('POST', '/clinic/recurring-costs', { label: 'مرتبات الفريق', amount: 85000, every: 'month' });
+await O('POST', '/clinic/recurring-costs', { label: 'خامات ومستهلكات', amount: 6000, every: 'week' });
+await O('POST', '/clinic/forecast/scenarios', { name: 'دكتور تقويم جديد', params: { add_dentists: 1, dentist_cost_month: 30000 } });
+await O('POST', '/clinic/forecast/scenarios', { name: 'زيادة الأسعار ١٠٪', params: { price_change_pct: 10 } });
+const ownerRole = roles.find((r) => r.is_owner);
+await O('PUT', '/clinic/settings/huddle', { send: true, time: '08:30', roles: [ownerRole.id] });
+await O('POST', '/clinic/waitlist', { patient_id: pts[3].id, procedure_id: P('SCALE'), note: 'عايزة أي ميعاد قبل السفر' });
+await O('POST', '/clinic/waitlist', { patient_id: pts[4].id, dentist_id: me.user.id, earliest: ymdAt(1), latest: ymdAt(14) });
+const SIGN = 'data:image/png;base64,' + 'A'.repeat(40);
+const rct = await O('POST', `/clinic/patients/${pts[5].id}/plans`, { title: 'علاج عصب وتاج 36', dentist_id: karim, options: [{ label: 'تاج بورسلين', items: [{ procedure_id: P('RCT-MOL'), tooth: '36' }, { procedure_id: P('CRN-PFM'), tooth: '36', phase: 2 }] }] });
+await O('POST', `/clinic/plans/${rct.id}/accept`, { option_id: rct.options[0].id, signer_name: 'محمود سعيد', signature: SIGN });
+const impl = await O('POST', `/clinic/patients/${pts[4].id}/plans`, { title: 'زرعة مكان 46', dentist_id: karim, options: [{ label: 'زرعة وتاج', items: [{ procedure_id: P('IMPL'), tooth: '46' }, { procedure_id: P('CRN-ZR'), tooth: '46', phase: 2 }] }] });
+await O('POST', `/clinic/plans/${impl.id}/present`, {}).catch(() => null);
+const fill = await O('POST', `/clinic/patients/${pts[6].id}/plans`, { title: 'حشوات قبل التقويم', dentist_id: hala, options: [{ label: 'حشو تجميلي', items: [{ procedure_id: P('FIL-COMP'), tooth: '14', surfaces: ['O'] }, { procedure_id: P('FIL-COMP'), tooth: '25', surfaces: ['M', 'O'] }] }] });
+await O('POST', `/clinic/plans/${fill.id}/accept`, { option_id: fill.options[0].id, signer_name: 'ولي الأمر', signature: SIGN });
+await O('POST', `/clinic/missed/${pts[5].id}/outreach`, { channel: 'call', outcome: 'will_book', note: 'هيكلمنا بعد المرتب' });
 
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

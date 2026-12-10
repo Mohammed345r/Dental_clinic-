@@ -102,6 +102,9 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
     { code: 'ADDON-ORTHO', en: 'Ortho instalment accounting', ar: 'محاسبة أقساط التقويم', module_code: 'RCM-ORTHO', p: price(300, 50, 50, 14) },
     { code: 'ADDON-COMM', en: 'Dentist commission & payroll', ar: 'عمولات الأطباء والرواتب', module_code: 'OPS-COMM', p: price(400, 70, 70, 18) },
     { code: 'ADDON-COST', en: 'True cost per procedure', ar: 'التكلفة الحقيقية لكل إجراء', module_code: 'OPS-COST', p: price(300, 50, 50, 14) },
+    { code: 'ADDON-FCST', en: 'Revenue & cash forecast', ar: 'توقع الإيراد والسيولة', module_code: 'BI-FCST', p: price(400, 70, 70, 18) },
+    { code: 'ADDON-NOSHOW', en: 'No-show prediction & smart fill', ar: 'توقع الغياب وملء المواعيد', module_code: 'BI-NOSHOW', p: price(300, 50, 50, 14) },
+    { code: 'ADDON-GROUP', en: 'Branch roll-up & BI export', ar: 'تجميع الفروع وتصدير البيانات', module_code: 'BI-GROUP', p: price(800, 130, 130, 36) },
   ];
   for (const a of addons) {
     await db.query(
