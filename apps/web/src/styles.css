@@ -98,6 +98,7 @@ select.input { padding-inline-end: 8px; }
 .banner.warning { background: var(--warning-tint); color: var(--warning); }
 .banner.danger { background: var(--danger-tint); color: var(--danger); }
 .banner.info { background: var(--brand); color: var(--brand-strong); }
+.banner.success { background: var(--success-tint); color: var(--success); }
 .banner b { color: var(--ink); }
 
 .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--space-4); }
@@ -514,6 +515,7 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 16px; resize: ver
 .sheet-body { flex: 1; position: relative; }
 .sheet-rx { font-size: 30px; font-weight: 700; color: var(--primary); line-height: 1; margin-bottom: 3mm; }
 .sheet-items { margin: 0; padding-inline-start: 6mm; display: flex; flex-direction: column; gap: 4mm; }
+.sheet-tbl { width: 100%; } .sheet-tbl td, .sheet-tbl th { padding: 2.5mm 0; border-bottom: 1px solid var(--line); text-align: start; } .sheet-tbl tfoot td { color: var(--ink-muted); } .sheet-tbl tfoot th { font-size: 15px; border-bottom: 0; } .sheet-tbl .end { text-align: end; }
 .sheet-title { font-size: 16px; margin-bottom: 3mm; }
 .sheet-text { white-space: pre-wrap; text-align: justify; }
 .sheet-sign { display: flex; justify-content: space-between; gap: 8mm; margin-top: 6mm; }

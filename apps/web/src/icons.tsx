@@ -3,7 +3,7 @@ const files = import.meta.glob('../../../packages/design-system/assets/Icons/*.s
 const byName: Record<string, string> = {};
 for (const [path, svg] of Object.entries(files)) byName[path.split('/').pop()!.replace('.svg', '')] = svg.replace(/<\?xml[^>]*>/, '');
 
-// The set has no home, plus, chevron, check, viewer-tool or user icon: drawn in the same stroke style (see the design-system README).
+// The set has no home, plus, chevron, check, download, link, viewer-tool or user icon: drawn in the same stroke style (see the design-system README).
 const extra: Record<string, string> = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
@@ -15,6 +15,8 @@ const extra: Record<string, string> = {
   arrow: '<svg viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/></svg>',
   text: '<svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
 };
 

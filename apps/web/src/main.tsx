@@ -19,8 +19,9 @@ import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
-import { BookingPage, ConsentSignPage, LetterPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { BookingPage, ConsentSignPage, LetterPage, PayPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { PrintPage } from './pages/Print';
+import { InvoicePrintPage } from './pages/InvoicePrint';
 import { registerServiceWorker } from './offline';
 import { PatientApp } from './papp/PatientApp';
 
@@ -34,7 +35,7 @@ function Routed() {
   // The patient app has its own sign-in (a one-time code to the mobile).
   if (pathname === '/app' || pathname.startsWith('/app/')) return <PatientApp />;
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
-  if (/^\/(book|r|v|l|consent|reset)(\/|$)/.test(pathname)) {
+  if (/^\/(book|r|v|l|consent|reset|pay)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
@@ -43,12 +44,13 @@ function Routed() {
         <Route path="/consent/:token" element={<ConsentSignPage />} />
         <Route path="/l/:token" element={<LetterPage />} />
         <Route path="/reset/:token" element={<ResetPasswordPage />} />
+        <Route path="/pay/:token" element={<PayPage />} />
       </Routes>
     );
   }
   if (!me) return <LoginPage />;
   // Printouts take the whole page, without the side menu.
-  if (pathname.startsWith('/print/')) return <Routes><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>;
+  if (pathname.startsWith('/print/')) return <Routes><Route path="/print/invoice/:id" element={<InvoicePrintPage />} /><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>;
   return (
     <Shell>
       <Routes>

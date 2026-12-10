@@ -25,11 +25,11 @@ export function client(app: FastifyInstance, token?: string, branch?: string) {
   };
 }
 
-export async function signupClinic(app: FastifyInstance, opts: { package?: string; branches?: number; mode?: 'trial' | 'paid' } = {}) {
+export async function signupClinic(app: FastifyInstance, opts: { package?: string; branches?: number; mode?: 'trial' | 'paid'; country?: 'EG' | 'SA' | 'AE' } = {}) {
   const id = uniq();
   const res = await client(app).post('/v1/public/signup', {
-    package: opts.package ?? 'basic', mode: opts.mode ?? 'trial', currency: 'EGP', cycle: 'monthly',
-    clinicName: `Clinic ${id}`, country: 'EG', ownerName: `Owner ${id}`, mobile: `+2010${id.padStart(8, '0').slice(-8)}`,
+    package: opts.package ?? 'basic', mode: opts.mode ?? 'trial', currency: ({ SA: 'SAR', AE: 'AED' } as Record<string, string>)[opts.country ?? ''] ?? 'EGP', cycle: 'monthly',
+    clinicName: `Clinic ${id}`, country: opts.country ?? 'EG', ownerName: `Owner ${id}`, mobile: `+2010${id.padStart(8, '0').slice(-8)}`,
     email: `owner${id}@test.local`, password: 'owner-pass-123', branches: opts.branches ?? 1, locale: 'en',
   });
   if (res.status !== 201) throw new Error(`signup failed: ${JSON.stringify(res.body)}`);

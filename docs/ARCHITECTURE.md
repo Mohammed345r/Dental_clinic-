@@ -91,7 +91,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
-| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
+| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | In progress: e-invoicing and local payments done (§20) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
@@ -303,3 +303,37 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   patient's own entries, ends every session and link, and sends each clinic a deletion request, since
   clinics keep the records the law requires.
 
+
+## 20. Phase 4a: e-invoicing and local payments (RCM-EINV, FR-EINV-01..04)
+
+- **VAT on every invoice**. Price lists include VAT, so the patient's total never changes; the split is
+  worked back from it (`domain/einvoice.ts`) and stored on the invoice (`subtotal`, `vat`, `vat_rate`,
+  `vat_category`). KSA: 15 %, zero-rated (`Z`, VATEX-SA-HEA) for a Saudi patient (the patient's
+  `nationality`, asked for in KSA clinics); UAE 5 %; Egypt exempt (`E`). A credit note takes its
+  invoice's rate.
+- **The authority document** (`services/einvoice.ts`), built in the transaction that issues the invoice or
+  credit note when the owner turns e-invoicing on (Settings → E-invoicing). The tenant row is locked so the
+  counter and the chain stay in order.
+  - KSA (ZATCA phase 2): UBL 2.1 XML for a simplified tax invoice (B2C, reporting), ICV and PIH, the hash
+    of the invoice without its extensions and QR, an ECDSA secp256k1 signature, and the TLV QR (seller,
+    VAT number, time, total, VAT, hash, signature, public key). The clinic's key is made on first use and
+    kept in `tenants.tax`, until onboarding replaces it with the CSID's.
+  - Egypt (ETA e-receipt v1.2): the receipt JSON, its UUID (SHA-256 of the ETA serialisation), the
+    previous receipt's UUID and, for a return, the original's; the QR links to the receipt on the ETA
+    portal.
+- **Sending**. After commit the document goes to ZATCA (`/invoices/reporting/single`, CSID basic auth) or
+  ETA (OAuth for the POS, `/api/v1/receiptsubmissions`); without credentials a development authority
+  accepts it. Network and server errors are retried with backoff by the worker (every minute). Our own
+  check of the seller's details (ZATCA BR-KSA rules, ETA RIN/activity/POS) runs first: a document that
+  would be rejected waits as `rejected` with the reasons, like one the authority rejects. After the clinic
+  fixes its details it is rebuilt at the head of the chain and sent again (FR-EINV-03, Settings →
+  E-invoice status, which also downloads the XML or JSON). Secrets are never sent back to the browser.
+- **The printed invoice** (`/print/invoice/:id`) shows the lines, the VAT split and the authority's QR.
+- **Local ways to pay** (FR-EINV-04). The desk offers only the country's methods: Egypt cash, card, bank
+  transfer, mobile wallet, InstaPay, Fawry, valU; KSA adds mada and Apple Pay; UAE Apple Pay.
+- **Card payment links**. From the patient's account the desk sends a link (WhatsApp, SMS, or copied; 7
+  days). The patient pays on `/pay/<token>` through the country's gateway (Paymob, Moyasar, Stripe, as for
+  subscriptions); the receipt is recorded with method `card_link`, outside any cash drawer, and earns
+  points like any payment. A link is paid once; it can be cancelled while open. In development the page's
+  card form stands in for the gateway's hosted card fields, which a live deployment loads with the
+  gateway's publishable key.

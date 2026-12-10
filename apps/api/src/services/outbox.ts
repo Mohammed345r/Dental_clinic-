@@ -128,6 +128,7 @@ const VISIT_BOUND = new Set(['appt_confirmation', 'appt_reminder']);
 function linkFor(template: string, payload: Record<string, unknown>) {
   if (template === 'staff_invite' && payload.token) return `${config.publicWebUrl}/invite/${payload.token}`;
   if (template === 'app_invite' && payload.token) return `${config.publicWebUrl}/app/join/${payload.token}`;
+  if (template === 'payment_link' && payload.token) return `${config.publicWebUrl}/pay/${payload.token}`;
   if (template === 'consent_link' && payload.token) return `${config.publicWebUrl}/consent/${payload.token}`;
   return payload.link;
 }

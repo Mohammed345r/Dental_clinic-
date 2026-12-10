@@ -6,6 +6,7 @@ import { Icon } from '../icons';
 import { fmtDate } from '../i18n';
 import { Link } from 'react-router-dom';
 import { DevicesCard } from './Devices';
+import { EinvoiceQueueCard, TaxCard } from './Tax';
 import { DataRequestsCard, LoyaltyCard, PatientAppCard, ReferralReportCard } from './AppSettings';
 
 const HOUR_CHOICES = [72, 48, 24, 12, 6, 3, 2, 1];
@@ -22,6 +23,7 @@ interface Booking {
 /** Owner settings: reminder timing (FR-REM-01) and online booking for the current branch (FR-BOOK-02). */
 export function SettingsPage() {
   const { t, me, can } = useApp();
+  const [taxSaved, setTaxSaved] = useState(0);
   // The setup checklist links to a card here (#prices, #branches, #reminders).
   useEffect(() => {
     if (!location.hash) return;
@@ -35,6 +37,8 @@ export function SettingsPage() {
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
         <PriceListCard key={`p${me!.branch.id}`} />
+        {can('RCM-EINV') && <TaxCard onSaved={() => setTaxSaved((n) => n + 1)} />}
+        {can('RCM-EINV') && <EinvoiceQueueCard refresh={taxSaved} />}
         {can('ENG-BOOK') && <PatientAppCard />}
         {(can('LOY-FAMILY') || can('LOY-REFER')) && <LoyaltyCard />}
         {can('LOY-REFER') && <ReferralReportCard />}

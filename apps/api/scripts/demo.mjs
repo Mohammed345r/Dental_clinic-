@@ -96,7 +96,11 @@ const pv = (await O('GET', `/clinic/patients/${mona}/plans`))[0];
 await O('POST', `/clinic/plan-items/${pv.options[0].items[0].id}/complete`, {});
 await O('POST', '/clinic/shifts/open', { opening_float: 500 });
 await O('POST', `/clinic/patients/${mona}/receipts`, { payments: [{ method: 'cash', amount: 1000 }, { method: 'card', amount: 1500, reference: '4411' }] });
+// RCM-EINV: the clinic sends its invoices to the Egyptian Tax Authority as e-receipts (development authority without credentials).
+await O('PUT', '/clinic/settings/tax', { einvoice_enabled: true, eta: { seller: { rin: '512345678', name: 'عيادة هلول لطب الأسنان', branch_code: '0', activity_code: '8621', device_serial: 'POS-HOLOOL-01',
+  address: { governate: 'القاهرة', city: 'مدينة نصر', street: 'عباس العقاد', building: '14' } } } });
 await O('POST', `/clinic/patients/${mona}/invoices`, {});
+await O('POST', `/clinic/patients/${mona}/payment-links`, { amount: 750, note: 'مقدم التاج', send: 'whatsapp' });
 const rx = await O('POST', `/clinic/patients/${mona}/prescriptions`, {});
 await O('POST', `/clinic/prescriptions/${rx.id}/items`, { drug_id: 'paracetamol-500', dose: 'قرص واحد', frequency: 'كل 6 ساعات عند اللزوم', duration_days: 3 });
 await O('POST', `/clinic/prescriptions/${rx.id}/items`, { drug_id: 'chlorhexidine-012', dose: '15 مل مضمضة', frequency: 'مرتين في اليوم', duration_days: 7, instructions: 'متاكلش ولا تشرب نص ساعة بعدها' });

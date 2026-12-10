@@ -9,6 +9,8 @@ import { nextNumber } from '../services/numbering.js';
 import { visiblePatient } from '../services/patients.js';
 import { lockWallet, walletBalance, walletMove } from '../services/wallet.js';
 import { afterPayment } from '../services/loyalty.js';
+import { onInvoiceIssued } from '../services/einvoice.js';
+import { methodsFor } from '../domain/einvoice.js';
 
 const M = 'RCM-BILL';
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -30,15 +32,35 @@ export async function account(db: Db, patientId: string) {
   const toWallet = Number((await db.query(
     `SELECT coalesce(sum(amount), 0) AS s FROM wallet_movements WHERE patient_id = $1 AND kind = 'overpayment' AND status = 'posted'`, [patientId])).rows[0].s);
   const invoices = (await db.query(
-    `SELECT id, number, kind, total, reason, original_invoice_id, issued_at FROM invoices WHERE patient_id = $1 ORDER BY issued_at`, [patientId])).rows;
+    `SELECT i.id, i.number, i.kind, i.total, i.vat, i.reason, i.original_invoice_id, i.issued_at, e.status AS einvoice_status
+       FROM invoices i LEFT JOIN einvoice_documents e ON e.invoice_id = i.id WHERE i.patient_id = $1 ORDER BY i.issued_at`, [patientId])).rows;
   const charged = charges.reduce((s, c) => s + Number(c.amount), 0);
   const credited = invoices.filter((i) => i.kind === 'credit_note').reduce((s, i) => s + Number(i.total), 0);
   const paid = receipts.reduce((s, r) => s + Number(r.total), 0) - toWallet;
   return {
     charges: charges.map((c) => ({ ...c, amount: Number(c.amount) })),
     receipts: receipts.map((r) => ({ ...r, total: Number(r.total) })),
-    invoices: invoices.map((i) => ({ ...i, total: Number(i.total) })),
+    invoices: invoices.map((i) => ({ ...i, total: Number(i.total), vat: Number(i.vat) })),
     totals: { charged: r2(charged), credited: r2(credited), paid: r2(paid), to_wallet: r2(toWallet), balance: r2(charged - credited - paid) },
+  };
+}
+
+export async function invoiceView(db: Db, invoiceId: string) {
+  const i = (await db.query(
+    `SELECT i.*, o.number AS original_number, p.first_name, p.last_name, p.record_no, b.name AS branch, t.name AS clinic, t.currency, t.tax,
+            e.status AS einvoice_status, e.authority, e.qr, e.uuid AS einvoice_uuid, e.icv, e.errors AS einvoice_errors
+       FROM invoices i JOIN patients p ON p.id = i.patient_id JOIN branches b ON b.id = i.branch_id JOIN tenants t ON t.id = i.tenant_id
+       LEFT JOIN invoices o ON o.id = i.original_invoice_id LEFT JOIN einvoice_documents e ON e.invoice_id = i.id
+      WHERE i.id = $1`, [invoiceId])).rows[0];
+  if (!i) return null;
+  const lines = i.kind === 'credit_note' ? [] : (await db.query(
+    `SELECT c.description, c.tooth, c.amount, pr.name_ar, pr.name_en FROM charges c LEFT JOIN procedures pr ON pr.id = c.procedure_id
+      WHERE c.invoice_id = $1 ORDER BY c.posted_at`, [invoiceId])).rows.map((l) => ({ ...l, amount: Number(l.amount) }));
+  const seller = i.tax?.zatca?.seller ?? i.tax?.eta?.seller ?? null;
+  const { tax: _tax, ...rest } = i;
+  return {
+    ...rest, total: Number(i.total), subtotal: Number(i.subtotal), vat: Number(i.vat), vat_rate: Number(i.vat_rate), lines,
+    seller: seller ? { name: seller.name, vat_number: seller.vat_number ?? seller.rin ?? null } : null,
   };
 }
 
@@ -102,11 +124,15 @@ export async function billingRoutes(app: FastifyInstance) {
     await visiblePatient(db, ctx, id);
     const b = z.object({
       payments: z.array(z.object({
-        method: z.enum(['cash', 'card', 'bank_transfer', 'local_wallet', 'patient_wallet']),
+        method: z.enum(['cash', 'card', 'bank_transfer', 'local_wallet', 'patient_wallet', 'mada', 'apple_pay', 'fawry', 'valu', 'instapay']),
         amount: z.number().positive(), reference: z.string().max(120).optional(),
       })).min(1).max(5),
     }).parse(req.body);
     const wallet = ctx.ent.modules.has('LOY-WALLET');
+    // FR-EINV-04: only the ways to pay used in the clinic's country.
+    const country = (await db.query('SELECT country FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0].country;
+    const bad = b.payments.find((p) => p.method !== 'patient_wallet' && !methodsFor(country).includes(p.method));
+    if (bad) throw badRequest('method_not_available', 'This way to pay is not used in your country', { method: bad.method });
     const fromWallet = r2(b.payments.filter((p) => p.method === 'patient_wallet').reduce((s, p) => s + p.amount, 0));
     if (fromWallet > 0 && !wallet) throw badRequest('wallet_not_available', 'The patient wallet is not in your package');
     const shift = await openShift(db, ctx);
@@ -150,13 +176,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const total = r2(charges.reduce((s, c) => s + Number(c.amount), 0));
     const number = await nextNumber(db, ctx.tenantId, 'invoice');
     const inv = (await db.query(
-      `INSERT INTO invoices (tenant_id, number, patient_id, branch_id, total, issued_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      `INSERT INTO invoices (tenant_id, number, patient_id, branch_id, total, subtotal, issued_by) VALUES ($1,$2,$3,$4,$5,$5,$6) RETURNING *`,
       [ctx.tenantId, number, id, ctx.branchId, total, ctx.userId])).rows[0];
     await db.query('UPDATE charges SET invoice_id = $1 WHERE id = ANY($2::uuid[])', [inv.id, charges.map((c) => c.id)]);
-    // TODO(RCM-EINV 11.7): submit to ETA (Egypt) / ZATCA (KSA) and store the QR and clearance id.
+    // RCM-EINV: the VAT split, and the ZATCA / ETA document sent once this commits.
+    const einvoice = await onInvoiceIssued(db, ctx.tenantId, inv.id);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'invoice.issue', entity: 'invoice', entityId: inv.id, after: { number, total, charges: charges.length } });
     reply.status(201);
-    return { ...inv, total: Number(inv.total) };
+    return { ...(await invoiceView(db, inv.id)), einvoice };
   }));
 
   app.post('/invoices/:invoiceId/credit-note', clinic({ module: M }, async (db, ctx, req, reply) => {
@@ -169,11 +196,21 @@ export async function billingRoutes(app: FastifyInstance) {
     if (b.amount > r2(Number(inv.total) - credited)) throw badRequest('credit_too_high', 'The credit is more than what is left on the invoice');
     const number = await nextNumber(db, ctx.tenantId, 'credit_note');
     const cn = (await db.query(
-      `INSERT INTO invoices (tenant_id, number, kind, patient_id, branch_id, total, reason, original_invoice_id, issued_by)
-       VALUES ($1,$2,'credit_note',$3,$4,$5,$6,$7,$8) RETURNING *`,
+      `INSERT INTO invoices (tenant_id, number, kind, patient_id, branch_id, total, subtotal, reason, original_invoice_id, issued_by)
+       VALUES ($1,$2,'credit_note',$3,$4,$5,$5,$6,$7,$8) RETURNING *`,
       [ctx.tenantId, number, inv.patient_id, ctx.branchId, b.amount, b.reason, invoiceId, ctx.userId])).rows[0];
+    const einvoice = await onInvoiceIssued(db, ctx.tenantId, cn.id);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'invoice.credit_note', entity: 'invoice', entityId: cn.id, after: { number, amount: b.amount, of: inv.number }, reason: b.reason });
     reply.status(201);
-    return { ...cn, total: Number(cn.total) };
+    return { ...(await invoiceView(db, cn.id)), einvoice };
+  }));
+
+  // The printable invoice: lines, VAT split, and the authority's QR (FR-EINV-01/02).
+  app.get('/invoices/:invoiceId', clinic({ module: M }, async (db, ctx, req) => {
+    const { invoiceId } = req.params as { invoiceId: string };
+    const v = await invoiceView(db, invoiceId);
+    if (!v) throw notFound('Invoice not found');
+    await visiblePatient(db, ctx, v.patient_id);
+    return v;
   }));
 }

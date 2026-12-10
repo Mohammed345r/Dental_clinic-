@@ -23,3 +23,9 @@ if (config.outboxWorker) {
   setTimeout(tick, 10_000).unref();
   setInterval(tick, 3_600_000).unref();
 }
+
+// E-invoices the authority could not take yet (network, server errors) are sent again with backoff (RCM-EINV).
+if (config.outboxWorker) {
+  const { processEinvoices } = await import('./services/einvoice.js');
+  setInterval(() => { processEinvoices().catch((e) => app.log.error(e, 'einvoice worker')); }, 60_000).unref();
+}

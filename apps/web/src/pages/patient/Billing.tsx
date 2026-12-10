@@ -6,12 +6,13 @@ import { fmtDate, type Key } from '../../i18n';
 import { Icon } from '../../icons';
 import { Dialog } from '../../Shell';
 import { Stat } from '../../ui';
+import { EI_TONE } from '../Tax';
 import type { Patient } from '../PatientFile';
 
 interface Account {
   charges: { id: string; description: string; name_ar: string | null; name_en: string | null; tooth: string | null; amount: number; posted_at: string; invoice_id: string | null }[];
   receipts: { id: string; number: string; total: number; received_at: string; received_by: string; payments: { method: string; amount: string; reference: string | null }[] }[];
-  invoices: { id: string; number: string; kind: 'invoice' | 'credit_note'; total: number; reason: string | null; original_invoice_id: string | null; issued_at: string }[];
+  invoices: { id: string; number: string; kind: 'invoice' | 'credit_note'; total: number; vat: number; reason: string | null; original_invoice_id: string | null; issued_at: string; einvoice_status: string | null }[];
   totals: { charged: number; credited: number; paid: number; balance: number };
 }
 interface Shift { id: string; opened_at: string; opening_float: string }
@@ -19,7 +20,8 @@ interface Wallet {
   balance: number; held: number; available: number;
   movements: { id: string; kind: string; amount: number; status: 'posted' | 'pending' | 'rejected'; refund_method: string | null; note: string | null; created_at: string; created_by_name: string; receipt_no: string | null }[];
 }
-const METHODS = ['cash', 'card', 'bank_transfer', 'local_wallet'] as const;
+interface PayLink { id: string; amount: number; note: string | null; status: 'open' | 'paid' | 'cancelled' | 'expired'; created_at: string; created_by: string; receipt_number: string | null }
+const PL_TONE = { open: 'chip-warning', paid: 'chip-mint', cancelled: '', expired: '' } as const;
 
 export function BillingTab({ patient }: { patient: Patient }) {
   const { t, locale, money, pick, fail, toast, readOnly, can, me } = useApp();
@@ -31,12 +33,18 @@ export function BillingTab({ patient }: { patient: Patient }) {
   const [collecting, setCollecting] = useState(false);
   const [closing, setClosing] = useState(false);
   const [crediting, setCrediting] = useState<Account['invoices'][number] | null>(null);
+  const hasEinv = can('RCM-EINV');
+  const [methods, setMethods] = useState<string[]>(['cash', 'card', 'bank_transfer']);
+  const [links, setLinks] = useState<PayLink[]>([]);
+  const [linking, setLinking] = useState(false);
 
   const load = () => Promise.all([
     api<Account>(`/clinic/patients/${patient.id}/account`).then(setAcc),
     api<Shift | null>('/clinic/shifts/current').then((s) => setShift(s || null)),
     hasWallet ? api<Wallet>(`/clinic/patients/${patient.id}/wallet`).then(setWallet) : null,
+    hasEinv ? api<PayLink[]>(`/clinic/patients/${patient.id}/payment-links`).then(setLinks) : null,
   ]).catch(fail);
+  useEffect(() => { if (hasEinv) api<{ methods: string[] }>('/clinic/settings/tax').then((r) => setMethods(r.methods)).catch(() => undefined); }, []);
   useEffect(() => { load(); }, [patient.id]);
 
   async function post(path: string, body: unknown) {
@@ -79,10 +87,13 @@ export function BillingTab({ patient }: { patient: Patient }) {
               <tr key={i.id}>
                 <td className="muted small" style={{ width: 120, whiteSpace: 'nowrap' }}>{fmtDate(i.issued_at, locale)}</td>
                 <td className="num">{i.number}</td>
-                <td>{i.kind === 'credit_note' ? <span className="chip chip-violet">{t('creditNote')}</span> : null}{i.reason && <span className="muted small"> {i.reason}</span>}</td>
-                <td className="end num">{i.kind === 'credit_note' ? '−' : ''}{money(i.total)}</td>
-                <td className="end">{!readOnly && i.kind === 'invoice' && credited(i.id) < i.total &&
-                  <button className="btn btn-sm btn-outline" onClick={() => setCrediting(i)}>{t('creditNote')}</button>}</td>
+                <td>{i.kind === 'credit_note' ? <span className="chip chip-violet">{t('creditNote')}</span> : null}{i.reason && <span className="muted small"> {i.reason}</span>}
+                  {i.einvoice_status && <span className={`chip ${EI_TONE[i.einvoice_status]}`} style={{ marginInlineStart: 6 }}>{t(`eis_${i.einvoice_status}` as Key)}</span>}</td>
+                <td className="end num">{i.kind === 'credit_note' ? '−' : ''}{money(i.total)}{i.vat > 0 && <span className="muted small" style={{ display: 'block' }}>{t('vatShort')} {money(i.vat)}</span>}</td>
+                <td className="end" style={{ whiteSpace: 'nowrap' }}>
+                  <a className="btn btn-sm btn-outline" href={`/print/invoice/${i.id}`} target="_blank" rel="noreferrer" title={t('inv_print')} aria-label={t('inv_print')}><Icon name="clinical-records" size="sm" /></a>
+                  {!readOnly && i.kind === 'invoice' && credited(i.id) < i.total &&
+                  <button className="btn btn-sm btn-outline" style={{ marginInlineStart: 6 }} onClick={() => setCrediting(i)}>{t('creditNote')}</button>}</td>
               </tr>
             ))}</tbody></table>
           )}
@@ -118,6 +129,22 @@ export function BillingTab({ patient }: { patient: Patient }) {
             </div>
           </>}
         </div>
+        {hasEinv && (
+          <div className="card stack">
+            <div className="row"><h2 className="card-t grow">{t('pl_list')}</h2><Icon name="link" /></div>
+            {links.length === 0 ? <div className="muted small">{t('pl_lead')}</div> : (
+              <div className="rows small">{links.slice(0, 5).map((l) => (
+                <div key={l.id}>
+                  <span className="grow">{money(l.amount)}{l.note && <span className="muted"> · {l.note}</span>}
+                    <span className="muted" style={{ display: 'block' }}>{fmtDate(l.created_at, locale)} · {l.created_by}{l.receipt_number && <bdi className="num"> · {l.receipt_number}</bdi>}</span></span>
+                  <span className={`chip ${PL_TONE[l.status]}`}>{t(`pls_${l.status}` as Key)}</span>
+                  {!readOnly && l.status === 'open' && <button className="btn btn-sm btn-outline" title={t('pl_cancel')} aria-label={t('pl_cancel')} onClick={() => post(`/clinic/payment-links/${l.id}/cancel`, {})}>×</button>}
+                </div>
+              ))}</div>
+            )}
+            {!readOnly && <button className="btn btn-outline" onClick={() => setLinking(true)}><Icon name="link" size="sm" />{t('pl_send')}</button>}
+          </div>
+        )}
         {hasWallet && wallet && (
           <div className="card stack">
             <div className="row"><h2 className="card-t grow">{t('wallet')}</h2><Icon name="payments" /></div>
@@ -145,12 +172,45 @@ export function BillingTab({ patient }: { patient: Patient }) {
 
       {walletAct && wallet && <WalletDialog kind={walletAct} available={wallet.available} owner={me!.user.is_owner} onClose={() => setWalletAct(null)}
         onSubmit={async (body) => { if (await post(`/clinic/patients/${patient.id}/wallet/${walletAct === 'refund' ? 'refunds' : 'adjustments'}`, body)) setWalletAct(null); }} />}
-      {collecting && <CollectDialog wallet={hasWallet ? wallet?.available ?? 0 : null} balance={acc.totals.balance} onClose={() => setCollecting(false)}
+      {linking && <PayLinkDialog balance={acc.totals.balance} mobile={patient.mobile} onClose={() => setLinking(false)} onDone={() => { setLinking(false); load(); }} patientId={patient.id} />}
+      {collecting && <CollectDialog methods={methods} wallet={hasWallet ? wallet?.available ?? 0 : null} balance={acc.totals.balance} onClose={() => setCollecting(false)}
         onSubmit={async (payments) => { if (await post(`/clinic/patients/${patient.id}/receipts`, { payments })) setCollecting(false); }} />}
       {closing && <CloseShiftDialog onClose={() => setClosing(false)} onDone={() => { setClosing(false); load(); }} />}
       {crediting && <CreditDialog invoice={crediting} max={crediting.total - credited(crediting.id)} onClose={() => setCrediting(null)}
         onSubmit={async (amount, reason) => { if (await post(`/clinic/invoices/${crediting.id}/credit-note`, { amount, reason })) setCrediting(null); }} />}
     </div>
+  );
+}
+
+/** FR-EINV-04: a card payment link for what the patient owes, sent by WhatsApp or SMS, or copied. */
+function PayLinkDialog({ patientId, balance, mobile, onClose, onDone }: { patientId: string; balance: number; mobile: string | null; onClose: () => void; onDone: () => void }) {
+  const { t, fail, toast } = useApp();
+  const [amount, setAmount] = useState(Math.max(0, balance) || 0);
+  const [note, setNote] = useState('');
+  const [send, setSend] = useState<'whatsapp' | 'sms' | ''>(mobile ? 'whatsapp' : '');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={t('pl_send')} onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true);
+        try {
+          const r = await api<{ url: string }>(`/clinic/patients/${patientId}/payment-links`, { method: 'POST', body: { amount: Number(amount), note: note || undefined, send: send || undefined } });
+          if (!send) { await navigator.clipboard?.writeText(r.url).catch(() => undefined); toast(t('pl_copied')); } else toast(t('saved'));
+          onDone();
+        } catch (err) { fail(err); } finally { setBusy(false); }
+      }}>
+        <p className="muted small">{t('pl_lead')}</p>
+        <label className="lbl">{t('amount')}<input className="input" type="number" min={0.01} step="any" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></label>
+        <label className="lbl">{t('pl_note')}<input className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <label className="lbl">{t('pl_by')}
+          <select className="input" value={send} onChange={(e) => setSend(e.target.value as typeof send)}>
+            {mobile && <option value="whatsapp">WhatsApp</option>}
+            {mobile && <option value="sms">SMS</option>}
+            <option value="">{t('pl_none')}</option>
+          </select></label>
+        <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button><button className="btn btn-ink" disabled={busy || amount <= 0}>{t('pl_send')}</button></div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -165,7 +225,7 @@ function OpenShift({ onOpen }: { onOpen: (float: number) => void }) {
   );
 }
 
-function CollectDialog({ balance, wallet, onClose, onSubmit }: { balance: number; wallet: number | null; onClose: () => void; onSubmit: (p: { method: string; amount: number; reference?: string }[]) => Promise<void> }) {
+function CollectDialog({ methods, balance, wallet, onClose, onSubmit }: { methods: string[]; balance: number; wallet: number | null; onClose: () => void; onSubmit: (p: { method: string; amount: number; reference?: string }[]) => Promise<void> }) {
   const { t, money } = useApp();
   const [lines, setLines] = useState([{ method: 'cash', amount: Math.max(0, balance), reference: '' }]);
   const [busy, setBusy] = useState(false);
@@ -183,7 +243,7 @@ function CollectDialog({ balance, wallet, onClose, onSubmit }: { balance: number
           <div key={i} className="row" style={{ alignItems: 'flex-end' }}>
             <label className="lbl" style={{ width: 150 }}>{t('method')}
               <select className="input" value={l.method} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)))}>
-                {METHODS.map((m) => <option key={m} value={m}>{t(`m_${m}` as Key)}</option>)}
+                {methods.map((m) => <option key={m} value={m}>{t(`m_${m}` as Key)}</option>)}
                 {wallet !== null && wallet > 0 && <option value="patient_wallet">{t('m_patient_wallet')} ({money(wallet)})</option>}
               </select></label>
             <label className="lbl grow">{t('amount')}<input className="input" type="number" min={0.01} step="any" required value={l.amount}

@@ -399,3 +399,66 @@ export function LetterPage() {
     </div>
   );
 }
+
+interface PayView { amount: number; note: string | null; status: 'open' | 'paid' | 'cancelled' | 'expired'; clinic: string; currency: string; first_name: string; receipt_number: string | null; paid_at: string | null; gateway: string; live: boolean }
+
+/**
+ * FR-EINV-04: the page a payment link opens. The card is tokenised by the country's gateway
+ * (Paymob, Moyasar or Stripe); only the token reaches the clinic's server. Without gateway keys
+ * (development) the form below stands in for the gateway's own card fields.
+ */
+export function PayPage() {
+  const { token = '' } = useParams();
+  const { t, locale } = useApp();
+  const [v, setV] = useState<PayView | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [card, setCard] = useState({ number: '', expiry: '', cvc: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api<PayView>(`/public/pay/${token}`).then(setV).catch(() => setMissing(true));
+  useEffect(() => { load(); }, [token]);
+  if (missing) return <PublicFrame title="HOLOOL Dental"><div className="card empty"><p>{t('pay_closed')}</p></div></PublicFrame>;
+  if (!v) return null;
+  const money = (n: number) => fmtMoney(n, locale, v.currency);
+
+  const pay = async (e: { preventDefault(): void }) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    // Development gateway: a card ending 0002 is declined, 3220 asks for 3-D Secure.
+    const cardToken = card.number.replace(/\s/g, '').endsWith('0002') ? 'fail' : card.number.replace(/\s/g, '').endsWith('3220') ? '3ds' : `tok_${Date.now()}`;
+    try {
+      const r = await api<{ status: string; action_url?: string }>(`/public/pay/${token}`, { method: 'POST', body: { card_token: cardToken, return_url: location.href } });
+      if (r.status === 'action_required' && r.action_url) { setErr(t('pay_3ds')); window.open(r.action_url, '_blank', 'noopener'); }
+      else await load();
+    } catch (x) { setErr(x instanceof ApiError ? errorText(x, locale) : t('error')); } finally { setBusy(false); }
+  };
+
+  return (
+    <PublicFrame title={v.clinic}>
+      <div className="card stack">
+        <div className="row"><h1 className="card-t grow">{t('pay_title')}</h1><Icon name="security" /></div>
+        <div className="muted small">{v.first_name}{v.note && ` · ${v.note}`}</div>
+        <div><span className="caption muted">{t('pay_for')}</span><div className="fig num">{money(v.amount)}</div></div>
+        {v.status === 'paid' ? (
+          <div className="banner success stack" style={{ gap: 4 }} role="status">
+            <b>{t('pay_done')}</b>
+            <span className="small">{t('pay_receipt')} <bdi className="num">{v.receipt_number}</bdi></span>
+          </div>
+        ) : v.status !== 'open' ? (
+          <div className="banner warning stack" style={{ gap: 4 }}><b>{t('pay_closed')}</b><span className="small">{t('pay_closedLead')}</span></div>
+        ) : (
+          <form className="stack" onSubmit={pay} aria-label={t('pay_card')}>
+            <label className="lbl">{t('pay_cardNo')}<input className="input ltr num" inputMode="numeric" autoComplete="cc-number" required pattern="[0-9 ]{12,23}"
+              value={card.number} onChange={(e) => setCard({ ...card, number: e.target.value.replace(/[^\d ]/g, '') })} placeholder="4242 4242 4242 4242" /></label>
+            <div className="row">
+              <label className="lbl grow">{t('pay_expiry')}<input className="input ltr num" autoComplete="cc-exp" required pattern="\d{2}/\d{2}" placeholder="MM/YY" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: e.target.value })} /></label>
+              <label className="lbl grow">{t('pay_cvc')}<input className="input ltr num" inputMode="numeric" autoComplete="cc-csc" required pattern="\d{3,4}" value={card.cvc} onChange={(e) => setCard({ ...card, cvc: e.target.value })} /></label>
+            </div>
+            {err && <div className="banner danger" role="alert">{err}</div>}
+            <button className="btn btn-ink" disabled={busy}><Icon name="payments" size="sm" />{t('pay_now')} {money(v.amount)}</button>
+            <p className="caption muted"><Icon name="lock" size="sm" /> {t('pay_secure')}</p>
+          </form>
+        )}
+      </div>
+    </PublicFrame>
+  );
+}

@@ -59,13 +59,14 @@ export function PatientsPage() {
 }
 
 function AddPatient({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const { t, locale, fail } = useApp();
-  const [f, setF] = useState({ first_name: '', last_name: '', mobile: '' });
+  const { t, locale, fail, me } = useApp();
+  const ksa = me!.tenant.country === 'SA';
+  const [f, setF] = useState({ first_name: '', last_name: '', mobile: '', nationality: '' });
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true);
     try {
-      await api('/clinic/patients', { method: 'POST', body: { first_name: f.first_name, last_name: f.last_name, mobile: f.mobile || undefined, locale } });
+      await api('/clinic/patients', { method: 'POST', body: { first_name: f.first_name, last_name: f.last_name, mobile: f.mobile || undefined, locale, nationality: f.nationality || undefined } });
       onSaved();
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
@@ -74,7 +75,10 @@ function AddPatient({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <form className="form two" onSubmit={submit}>
         <label className="lbl">{t('firstName')}<input className="input" required value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} /></label>
         <label className="lbl">{t('lastName')}<input className="input" required value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} /></label>
-        <label className="lbl" style={{ gridColumn: '1 / -1' }}>{t('mobile')}<input className="input ltr" inputMode="tel" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} /></label>
+        <label className="lbl" style={{ gridColumn: ksa ? undefined : '1 / -1' }}>{t('mobile')}<input className="input ltr" inputMode="tel" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} /></label>
+        {/* KSA: private dental care for Saudi citizens is zero-rated for VAT. */}
+        {ksa && <label className="lbl">{t('nationality')}<select className="input" required value={f.nationality} onChange={(e) => setF({ ...f, nationality: e.target.value })}>
+          <option value="" disabled>—</option><option value="SA">{t('nat_SA')}</option><option value="XX">{t('nat_other')}</option></select></label>}
         <div className="row" style={{ gridColumn: '1 / -1', justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button>
           <button className="btn btn-ink" disabled={busy}>{t('addPatient')}</button>

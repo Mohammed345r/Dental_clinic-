@@ -19,6 +19,7 @@ const patientBody = z.object({
   birth_date: z.coerce.date().optional(),
   sex: z.enum(['M', 'F']).optional(),
   locale: z.enum(['ar', 'en']).default('ar'),
+  nationality: z.string().regex(/^[A-Z]{2}$/).nullable().optional(),   // KSA VAT: citizens are zero-rated
 });
 
 const VISIBLE = `EXISTS (SELECT 1 FROM patient_branches pb WHERE pb.patient_id = p.id AND pb.branch_id = ANY($1::uuid[]))`;
@@ -75,8 +76,8 @@ export async function patientRoutes(app: FastifyInstance) {
     const before = (await db.query(`SELECT p.* FROM patients p WHERE p.id = $2 AND ($3 OR ${VISIBLE})`, [ctx.visibleBranchIds, id, ctx.isOwner])).rows[0];
     if (!before) throw notFound('Patient not found');
     const after = (await db.query(
-      `UPDATE patients SET first_name=$2, last_name=$3, mobile=$4, birth_date=$5, sex=$6, locale=$7 WHERE id=$1 RETURNING *`,
-      [id, b.first_name, b.last_name, b.mobile ?? null, b.birth_date ?? null, b.sex ?? null, b.locale])).rows[0];
+      `UPDATE patients SET first_name=$2, last_name=$3, mobile=$4, birth_date=$5, sex=$6, locale=$7, nationality = CASE WHEN $8 THEN $9 ELSE nationality END WHERE id=$1 RETURNING *`,
+      [id, b.first_name, b.last_name, b.mobile ?? null, b.birth_date ?? null, b.sex ?? null, b.locale, b.nationality !== undefined, b.nationality ?? null])).rows[0];
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'patient.update', entity: 'patient', entityId: id, before, after });
     return after;
   }));

@@ -6,7 +6,7 @@ import { errorText } from './i18n-errors';
 
 export interface Me {
   user: { id: string; name: string; email: string | null; locale: Locale; is_owner: boolean };
-  tenant: { id: string; name: string; kind: 'clinic' | 'partner'; currency: string; tooth_numbering: 'FDI' | 'ADA'; discount_approval_pct: string };
+  tenant: { id: string; name: string; kind: 'clinic' | 'partner'; country: 'EG' | 'SA' | 'AE' | 'OTHER'; currency: string; tooth_numbering: 'FDI' | 'ADA'; discount_approval_pct: string };
   subscription: { state: string; access: string; trial_ends_at: string | null; current_period_end: string; past_due_since: string | null; grace_days: number; name_ar: string; name_en: string };
   branch: { id: string; name: string; timezone: string; chairs: number };
   branches: { id: string; name: string }[];

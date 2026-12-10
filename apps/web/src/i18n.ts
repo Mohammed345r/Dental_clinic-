@@ -6,6 +6,7 @@ import { homeCopy } from './i18n-home';
 import { opsCopy } from './i18n-ops';
 import { adminCopy } from './i18n-admin';
 import { pappCopy } from './i18n-papp';
+import { rcmCopy } from './i18n-rcm';
 export type Locale = 'ar' | 'en';
 
 const base = {
@@ -84,7 +85,7 @@ const base = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
-const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy, ...opsCopy, ...adminCopy, ...pappCopy } satisfies Record<string, Record<Locale, string>>;
+const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy, ...opsCopy, ...adminCopy, ...pappCopy, ...rcmCopy } satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof dict;
 export const translate = (locale: Locale) => (k: Key) => dict[k]?.[locale] ?? String(k);
