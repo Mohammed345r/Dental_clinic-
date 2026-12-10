@@ -24,7 +24,7 @@ export interface Appt {
   noshow_risk?: number | null; noshow_threshold?: number | null; noshow_factors?: { factors: { key: string; weight: number }[] } | null;
   source?: string; confirmed_via?: 'clinic' | 'reply' | 'link' | null; reschedule_requested_at?: string | null;
 }
-interface Dentist { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] | null }
+export interface Dentist { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] | null }
 interface Procedure { id: string; code: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | null }
 
 const NEXT: Record<string, string[]> = {
@@ -269,12 +269,12 @@ function offBlocks(hours: { from: string; to: string }[], lo: number, hi: number
   return out;
 }
 
-function BookDialog({ init, day, dentists, chairs, onClose, onSaved }: {
-  init: Partial<{ chair: number; dentist_id: string; time: string }>; day: string; dentists: Dentist[]; chairs: number[];
-  onClose: () => void; onSaved: () => void;
+export function BookDialog({ init, day, dentists, chairs, onClose, onSaved }: {
+  init: Partial<{ chair: number; dentist_id: string; time: string; patient: PatientLite }>; day: string; dentists: Dentist[]; chairs: number[];
+  onClose: () => void; onSaved: (appt: { id: string }) => void;
 }) {
   const { me, t, locale, pick, fail, toast } = useApp();
-  const [patient, setPatient] = useState<PatientLite | null>(null);
+  const [patient, setPatient] = useState<PatientLite | null>(init.patient ?? null);
   const [procs, setProcs] = useState<Procedure[]>([]);
   const [f, setF] = useState({
     dentist_id: init.dentist_id ?? dentists[0]?.id ?? '', chair: init.chair ?? chairs[0] ?? 1,
@@ -288,18 +288,18 @@ function BookDialog({ init, day, dentists, chairs, onClose, onSaved }: {
     if (!patient) return;
     setBusy(true);
     try {
-      await api('/clinic/schedule/appointments', { method: 'POST', body: {
+      const appt = await api<{ id: string }>('/clinic/schedule/appointments', { method: 'POST', body: {
         patient_id: patient.id, dentist_id: f.dentist_id, chair: Number(f.chair),
         starts_at: zonedToUtc(f.date, f.time, me!.branch.timezone).toISOString(), minutes: Number(f.minutes),
         procedure_id: f.procedure_id || undefined, note: f.note || undefined,
       } });
-      toast(t('saved')); onSaved();
+      toast(t('saved')); onSaved(appt);
     } catch (err) { fail(err); } finally { setBusy(false); }
   }
   return (
     <Dialog title={t('book')} onClose={onClose}>
       <form className="form two" onSubmit={submit}>
-        <div className="lbl" style={{ gridColumn: '1 / -1' }}>{t('patient')}<PatientPicker value={patient} onPick={setPatient} /></div>
+        {!init.patient && <div className="lbl" style={{ gridColumn: '1 / -1' }}>{t('patient')}<PatientPicker value={patient} onPick={setPatient} /></div>}
         <label className="lbl">{t('dentist')}
           <select className="input" value={f.dentist_id} onChange={(e) => setF({ ...f, dentist_id: e.target.value })}>
             {dentists.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}

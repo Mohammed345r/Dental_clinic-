@@ -13,9 +13,18 @@ interface NavItem { to: string; label: Parameters<ReturnType<typeof useApp>['t']
 export function Shell({ children }: { children: ReactNode }) {
   const { me, t, can, locale, setLocale, setBranch, signOut } = useApp();
   const [today, setToday] = useState<number | null>(null);
+  const [inbox, setInbox] = useState<number | null>(null);
   // Nav count as in the kit: today's appointments next to the schedule.
   useEffect(() => {
     if (me && can('OPS-SCHED')) api<{ today: { total: number } | null }>('/clinic/dashboard').then((d) => setToday(d.today?.total ?? null)).catch(() => setToday(null));
+  }, [me?.branch.id]);
+  // Unread conversations next to the inbox, refreshed while the app is open.
+  useEffect(() => {
+    if (!me || !can('LOY-INBOX')) return;
+    const load = () => api<{ unread: number }>('/clinic/inbox/count').then((d) => setInbox(d.unread || null)).catch(() => setInbox(null));
+    load();
+    const h = setInterval(load, 30_000);
+    return () => clearInterval(h);
   }, [me?.branch.id]);
   if (!me) return null;
   const owner = me.user.is_owner;
@@ -28,7 +37,8 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/huddle', label: 'huddle', icon: 'calendar-check', show: can('BI-HUDDLE') },
     { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED'), count: today },
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
-    { to: '/messages', label: 'messages', icon: 'messages', show: can('ENG-REM') },
+    { to: '/inbox', label: 'inbox', icon: 'messages', show: can('LOY-INBOX'), count: inbox },
+    { to: '/messages', label: 'messages', icon: 'notifications', show: can('ENG-REM') },
     { to: '/follow-up', label: 'followup', icon: 'notifications', show: can('BI-MISSED') || can('BI-NOSHOW') },
     { to: '/insurance', label: 'insurance', icon: 'insurance', show: can('RCM-RAILS') },
     { to: '/lab', label: 'lab', icon: 'tooth', show: can('OPS-LAB') },
@@ -38,6 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },
     { to: '/insights', label: 'insights', icon: 'reports', show: can('BI-KPI') || can('BI-GROUP') || (owner && can('BI-FCST')) },
     { to: '/reports', label: 'reports', icon: 'clinical-records', show: can('IMG-QC') },
+    { to: '/coaching', label: 'coaching', icon: 'ai-spark', show: can('LOY-COACH') },
   ];
   const ownerNav: NavItem[] = [
     { to: '/settings', label: 'settings', icon: 'settings', show: owner && !partner },

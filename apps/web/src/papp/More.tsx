@@ -131,3 +131,44 @@ export function ExportPage() {
     </div>
   );
 }
+
+interface ChatMsg { id: string; kind: 'in' | 'out'; channel: string; body: string; author_name: string | null; author_kind: string; created_at: string }
+
+/** FRD 17 / LOY-INBOX: the patient writes to the clinic; it joins their thread in the clinic's inbox. */
+export function ChatPage() {
+  const { t, locale, fail } = useApp();
+  const { p, base } = useProfile();
+  const [msgs, setMsgs] = useState<ChatMsg[] | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () => papi<{ messages: ChatMsg[] }>(`/p/${p.id}/chat`).then((r) => setMsgs(r.messages)).catch(fail);
+    load();
+    const h = setInterval(load, 10_000);
+    return () => clearInterval(h);
+  }, [p.id]);
+  const time = (iso: string) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  return (
+    <Frame title={t('pa_chat')} back={`${base}/home`}>
+      <p className="small muted" style={{ margin: 0 }}>{t('pa_chatLead')}</p>
+      <div className="card">
+        {msgs && msgs.length === 0 && <p className="muted small" style={{ margin: 0 }}>{t('pa_chatEmpty')}</p>}
+        <ol className="thread" aria-live="polite">
+          {msgs?.map((m) => (
+            <li key={m.id} className={`msg ${m.kind === 'in' ? 'mine' : ''}`}>
+              <div className="caption"><b>{m.kind === 'in' ? t('wc_you') : m.author_name ?? p.clinic}</b> <span className="muted num">{time(m.created_at)}</span></div>
+              <p style={{ margin: '4px 0 0', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{m.body}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <form className="row" style={{ gap: 8 }} onSubmit={async (e) => {
+        e.preventDefault(); if (!text.trim()) return; setBusy(true);
+        try { setMsgs((await papi<{ messages: ChatMsg[] }>(`/p/${p.id}/chat`, { body: { text } })).messages); setText(''); } catch (x) { fail(x); } finally { setBusy(false); }
+      }}>
+        <input className="input grow" aria-label={t('wc_write')} placeholder={t('wc_write')} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn btn-ink" disabled={busy || !text.trim()}>{t('ib_send')}</button>
+      </form>
+    </Frame>
+  );
+}

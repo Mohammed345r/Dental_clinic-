@@ -93,7 +93,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | Done (§23–§24); PRD-ORTHO, PRD-IMPLANT and PRD-ENDO need imaging models and are not built |
-| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. 6b (inbox, coaching) and 6c (marketplace, open API) in progress |
+| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. **6b done** (§26): omnichannel inbox, ambient coaching. 6c (marketplace, open API) in progress |
 
 ## 10. Business decisions
 
@@ -508,3 +508,27 @@ Migration `020_lab_workspace.sql`. Rules: `domain/lab.ts`. Case logic: `services
 - Translation and summaries spend AI credits on the actor's tenant.
 
 **Not built.** LAB-AIDESIGN (FR-AID: AI crown and aligner design proposals) needs a vendor 3D design model.
+
+## 26. Phase 6b: omnichannel inbox and ambient coaching (LOY-INBOX, LOY-COACH; FRD §16.1, §16.2)
+**One thread per patient (LOY-INBOX).**
+- Channels: WhatsApp and SMS (existing inbound hook and WhatsApp webhook), Messenger and Instagram (`/v1/hooks/meta`, signed with the app secret), the website chat (`/chat/<clinic>`) and the patient app chat.
+- Inbound messages are routed to a clinic by the connected channel (`inbox_channels`), else by the last message the clinic sent to that number, else by a unique patient mobile.
+- A known patient's messages land on their single conversation; the clinic's own reminders and confirmations are shown in the same thread. Unknown senders become leads and can be linked to a patient later; linking merges the threads.
+- A phone number is trusted only on WhatsApp and SMS. Other channels match by their own handle; a matching mobile is only offered as a suggestion.
+- Replies to an understood reminder answer ("1" to confirm) are logged without marking the thread unread.
+
+**Working the inbox.**
+- Status (open, pending, closed), assignee and team. Replying to an unassigned thread assigns it to the replier. Closing records a resolution; a new message reopens it as a new spell.
+- Internal notes are never sent. Replies go out through the outbox on the chosen channel (WhatsApp, SMS, Meta page token, web chat, app).
+- Approved reply templates with {name}, {clinic} and {booking_link}. "Help me" drafts a reply from approved templates only (AI credits).
+- From the thread: book, move or cancel a visit (logged as events) and send a payment link (needs billing).
+- Visibility follows branches: staff see their branches' threads and threads assigned to them.
+- Response stats per agent and channel: replies, average and median first response, resolved, time to resolve.
+
+**Bot.** On channels with the bot on, the first message gets the welcome template and later ones the closest bot template by keywords. Asking for a person, a third bot turn or no matching template hands over to staff.
+
+**Ambient coaching (LOY-COACH).**
+- After a dentist signs a scribe visit with consent and a long enough transcript, the AI reviews how the plan was presented: seven themes (options, cost, benefits, risks, visual aids, next step, invited questions), strengths, things to try and the patient's unanswered questions, with a 1–5 score.
+- Reviews are private to the dentist. The owner sees each person; branch trends show only branches with at least two dentists and no names.
+- Accepted against declined visits (plan outcome within 30 days) show which themes differ.
+- The owner can backfill reviews for earlier signed visits.

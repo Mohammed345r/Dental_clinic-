@@ -237,3 +237,23 @@ describe('privacy (FR-MOB-06/07)', () => {
     expect((await owner.get('/v1/clinic/data-requests')).body[0].kind).toBe('deletion');
   });
 });
+
+describe('chat with the clinic (FRD 17, LOY-INBOX)', () => {
+  it('joins the patient’s thread in the clinic inbox, and the clinic’s answer comes back to the app', async () => {
+    const { owner, m, patient } = await clinicWithPatient('pro');
+    const me = await signIn(m);
+    const link = await join(owner, patient.id, me);
+    expect((await me.get('/v1/patient/me')).body.profiles[0].features).toContain('chat');
+    const sent = await me.post(`/v1/patient/p/${link}/chat`, { text: 'Can I come an hour later today?' });
+    expect(sent.status).toBe(201);
+    const conv = (await owner.get('/v1/clinic/inbox?channel=app')).body.conversations[0];
+    expect(conv).toMatchObject({ patient_id: patient.id, unread: 1 });
+    const v = (await owner.post(`/v1/clinic/inbox/${conv.id}/messages`, { body: 'Yes, 5 pm works.', channel: 'app' })).body;
+    expect(v.reply_channels).toContain('app');
+    const back = (await me.get(`/v1/patient/p/${link}/chat`)).body.messages;
+    expect(back.map((x: any) => [x.kind, x.body])).toEqual([['in', 'Can I come an hour later today?'], ['out', 'Yes, 5 pm works.']]);
+    // Staff notes never reach the patient.
+    await owner.post(`/v1/clinic/inbox/${conv.id}/messages`, { body: 'Running late again', note: true });
+    expect((await me.get(`/v1/patient/p/${link}/chat`)).body.messages).toHaveLength(2);
+  });
+});

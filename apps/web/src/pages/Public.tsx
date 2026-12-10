@@ -503,3 +503,73 @@ export function SlotOfferPage() {
     </PublicFrame>
   );
 }
+
+interface ChatMsg { id: string; kind: 'in' | 'out'; body: string; author_kind: string; author_name: string | null; created_at: string }
+
+/** LOY-INBOX website chat: the visitor's own chat only, kept by a token in this browser. */
+export function WebChatPage() {
+  const { slug = '' } = useParams();
+  const { t, locale } = useApp();
+  const key = `holool.chat.${slug}`;
+  const [clinic, setClinic] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(key));
+  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+  const [f, setF] = useState({ name: '', phone: '', text: '' });
+  const [text, setText] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const show = (e: unknown) => setErr(e instanceof ApiError ? errorText(e, locale) : String(e));
+  useEffect(() => { api<{ clinic: string }>(`/public/chat/${slug}`).then((r) => setClinic(r.clinic)).catch(() => setClosed(true)); }, [slug]);
+  useEffect(() => {
+    if (!token) return;
+    const load = () => api<{ messages: ChatMsg[] }>(`/public/chat/${slug}/messages?token=${encodeURIComponent(token)}`).then((r) => setMsgs(r.messages)).catch(() => { localStorage.removeItem(key); setToken(null); });
+    load();
+    const h = setInterval(load, 8000);
+    return () => clearInterval(h);
+  }, [token]);
+  const time = (iso: string) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  if (closed) return <PublicFrame title="HOLOOL Dental"><div className="card"><p>{t('wc_closed')}</p></div></PublicFrame>;
+  if (!clinic) return null;
+  return (
+    <PublicFrame title={clinic}>
+      <div className="card stack">
+        <h1 style={{ margin: 0, fontSize: 22 }}>{t('wc_title').replace('{clinic}', clinic)}</h1>
+        <p className="muted small" style={{ margin: 0 }}>{t('wc_lead')}</p>
+        {err && <div className="banner danger" role="alert"><span className="grow small">{err}</span></div>}
+        {!token ? (
+          <form className="stack" onSubmit={async (e) => {
+            e.preventDefault(); setBusy(true); setErr('');
+            try {
+              const r = await api<{ token: string; messages: ChatMsg[] }>(`/public/chat/${slug}/start`, { method: 'POST', body: { name: f.name, phone: f.phone.trim() || undefined, text: f.text } });
+              localStorage.setItem(key, r.token); setToken(r.token); setMsgs(r.messages);
+            } catch (x) { show(x); } finally { setBusy(false); }
+          }}>
+            <label className="lbl">{t('wc_name')}<input className="input" required minLength={2} maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+            <label className="lbl">{t('wc_phone')}<input className="input ltr" type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+            <label className="lbl">{t('wc_first')}<textarea className="input" rows={3} required maxLength={1000} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></label>
+            <button className="btn btn-ink" disabled={busy}>{t('wc_start')}</button>
+          </form>
+        ) : (
+          <>
+            <ol className="thread chat-pub" aria-live="polite">
+              {msgs.map((m) => (
+                <li key={m.id} className={`msg ${m.kind === 'in' ? 'mine' : ''}`}>
+                  <div className="caption"><b>{m.kind === 'in' ? t('wc_you') : m.author_name ?? t('wc_clinic')}</b> <span className="muted num">{time(m.created_at)}</span></div>
+                  <p style={{ margin: '4px 0 0', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{m.body}</p>
+                </li>
+              ))}
+            </ol>
+            <form className="row" style={{ gap: 8 }} onSubmit={async (e) => {
+              e.preventDefault(); if (!text.trim()) return; setBusy(true); setErr('');
+              try { const r = await api<{ messages: ChatMsg[] }>(`/public/chat/${slug}/messages`, { method: 'POST', body: { token, text } }); setMsgs(r.messages); setText(''); } catch (x) { show(x); } finally { setBusy(false); }
+            }}>
+              <input className="input grow" aria-label={t('wc_write')} placeholder={t('wc_write')} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+              <button className="btn btn-ink" disabled={busy || !text.trim()}>{t('ib_send')}</button>
+            </form>
+          </>
+        )}
+      </div>
+    </PublicFrame>
+  );
+}

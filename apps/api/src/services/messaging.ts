@@ -40,6 +40,17 @@ export function whatsappCloud(cfg: { token: string; phoneId: string; template?: 
   };
 }
 
+/** Messenger and Instagram (Send API through the clinic's page token), inside the 24-hour reply window. */
+export function metaSend(version = 'v21.0') {
+  return async (to: string, text: string, token: string) => {
+    const r = await ok(await http(`https://graph.facebook.com/${version}/me/messages`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: to }, messaging_type: 'RESPONSE', message: { text } }),
+    }), 'Meta');
+    return { ref: String(r.message_id ?? '') };
+  };
+}
+
 export function infobipSms(cfg: { baseUrl: string; apiKey: string; sender: string }) {
   return async (to: string, text: string) => {
     const r = await ok(await http(`${cfg.baseUrl.replace(/\/$/, '')}/sms/2/text/advanced`, {
@@ -90,8 +101,10 @@ export function gatewayProvider(fallback: Provider, e: (k: string) => string | u
     if (channel === 'email') return mail;
     return null;
   };
+  const meta = metaSend();
   return {
     async send(m) {
+      if ((m.channel === 'messenger' || m.channel === 'instagram') && m.auth?.token) return meta(m.to, m.text, m.auth.token);
       const g = pick(m.channel, m.to);
       return g ? g(m.to, m.text) : fallback.send(m);
     },
@@ -125,4 +138,30 @@ export function parseWhatsappWebhook(body: any) {
     for (const s of v.statuses ?? []) statuses.push({ ref: s.id, status: s.status, error: s.errors?.[0]?.title });
   }
   return { texts, statuses };
+}
+
+/** WhatsApp webhooks also say which of the clinic numbers was written to. */
+export function whatsappTargets(body: any) {
+  const out: { from: string; to: string; text: string; ref: string; name?: string }[] = [];
+  for (const entry of body?.entry ?? []) for (const ch of entry.changes ?? []) {
+    const v = ch.value ?? {};
+    const names = new Map<string, string>((v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]));
+    for (const m of v.messages ?? []) {
+      const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title;
+      if (m.from && text) out.push({ from: `+${m.from}`, to: String(v.metadata?.phone_number_id ?? ''), text, ref: m.id, name: names.get(m.from) });
+    }
+  }
+  return out;
+}
+
+/** Messenger ("page") and Instagram webhooks: who wrote, to which page or account, and what. */
+export function parseMetaMessaging(body: any) {
+  const channel = body?.object === 'instagram' ? 'instagram' as const : body?.object === 'page' ? 'messenger' as const : null;
+  const out: { channel: 'messenger' | 'instagram'; from: string; to: string; text: string; ref: string }[] = [];
+  if (!channel) return out;
+  for (const entry of body.entry ?? []) for (const m of entry.messaging ?? []) {
+    if (m.message?.is_echo || !m.sender?.id || !m.message?.text) continue;
+    out.push({ channel, from: String(m.sender.id), to: String(m.recipient?.id ?? entry.id), text: m.message.text, ref: String(m.message.mid ?? '') });
+  }
+  return out;
 }

@@ -18,7 +18,8 @@ import { firstPerTime, freeSlots, type Slot } from '../domain/slots.js';
 import { hhmmToMinutes, wallClock, zonedToUtc } from '../domain/time.js';
 import { tenantEntitlements } from '../services/access.js';
 import { scheduleVisitMessages, visitNotice } from '../services/outbox.js';
-import { metaSignatureOk, parseWhatsappWebhook } from '../services/messaging.js';
+import { metaSignatureOk, parseWhatsappWebhook, whatsappTargets } from '../services/messaging.js';
+import { inboxFromPhone } from './inbox.js';
 import { tagReferral } from '../services/loyalty.js';
 import { createPatient, linkPatientToBranch } from '../services/patients.js';
 import { changeStatus } from './schedule.js';
@@ -99,7 +100,7 @@ export async function handleInbound(rawFrom: string, text: string) {
        FOR UPDATE OF a`, [from, rawFrom])).rows[0];
     if (!v) return { matched: false };
     const action = parseReply(text);
-    // TODO(LOY-INBOX 16.1): put replies we do not understand in the clinic's inbox.
+    // A reply it did not understand also goes to the clinic's inbox (LOY-INBOX), when the clinic has one.
     if (!action) {
       await audit(db, { tenantId: v.tenant_id, actorKind: 'patient', actorId: null, action: 'message.reply_unread', entity: 'appointment', entityId: v.id, after: { text: text.slice(0, 500) } });
       return { matched: true, understood: false };
@@ -128,8 +129,10 @@ export async function hookRoutes(app: FastifyInstance) {
   // Generic inbound from an SMS gateway: { channel, from, text } with the shared secret.
   app.post('/inbound-message', async (req) => {
     if (!secretOk(req.headers['x-hook-secret'])) throw unauthorized('Bad hook secret');
-    const b = z.object({ channel: z.enum(['whatsapp', 'sms']), from: z.string().min(6).max(20), text: z.string().max(2000) }).parse(req.body);
-    return handleInbound(b.from, b.text);
+    const b = z.object({ channel: z.enum(['whatsapp', 'sms']), from: z.string().min(6).max(20), to: z.string().max(40).optional(), text: z.string().max(2000) }).parse(req.body);
+    const r = await handleInbound(b.from, b.text);
+    const inbox = await inboxFromPhone({ channel: b.channel, from: b.from, to: b.to, text: b.text, handled: r.understood ? (r as { action?: string }).action : undefined });
+    return inbox ? { ...r, conversation_id: inbox.conversation_id } : r;
   });
 
   // WhatsApp Cloud API webhook. Meta checks the URL once with a GET, then POSTs signed events.
@@ -152,7 +155,10 @@ export async function hookRoutes(app: FastifyInstance) {
         throw unauthorized('Bad signature');
       }
       const { texts, statuses } = parseWhatsappWebhook(req.body);
-      for (const m of texts) await handleInbound(m.from, m.text);
+      for (const m of whatsappTargets(req.body)) {
+        const r = await handleInbound(m.from, m.text);
+        await inboxFromPhone({ channel: 'whatsapp', from: m.from, to: m.to, text: m.text, ref: m.ref, name: m.name, handled: r.understood ? (r as { action?: string }).action : undefined });
+      }
       await applyStatuses(statuses);
       return { ok: true, replies: texts.length, statuses: statuses.length };
     });

@@ -63,7 +63,7 @@ export function HomePage() {
           api<Dentist[]>('/clinic/schedule/dentists'),
         ]);
         setAppts(a.filter((x) => x.status !== 'cancelled')); setQueue(w); setDentists(d);
-        warmToday(a.filter((x) => x.status !== 'cancelled').map((x) => x.patient_id));
+        warmToday(a.filter((x) => x.status !== 'cancelled').map((x) => x.patient_id), can);
       } catch (e) { fail(e); }
     })();
     const h = setInterval(() => setTick((x) => x + 1), 60_000);

@@ -23,7 +23,9 @@ import { InsurancePage } from './pages/Insurance';
 import { LabRoute } from './pages/LabWorkspace';
 import { PartnerCasesPage, PartnerClinicsPage, PartnerJoinPage, pendingInvite } from './pages/Partner';
 import { FinancePage } from './pages/Finance';
-import { BookingPage, ConsentSignPage, LetterPage, PayPage, SlotOfferPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { BookingPage, ConsentSignPage, LetterPage, PayPage, SlotOfferPage, VerifyPage, VisitReplyPage, WebChatPage } from './pages/Public';
+import { InboxPage } from './pages/Inbox';
+import { CoachingPage } from './pages/Coaching';
 import { InsightsPage } from './pages/Insights';
 import { HuddlePage } from './pages/Huddle';
 import { FollowUpPage } from './pages/FollowUp';
@@ -42,10 +44,11 @@ function Routed() {
   // The patient app has its own sign-in (a one-time code to the mobile).
   if (pathname === '/app' || pathname.startsWith('/app/')) return <PatientApp />;
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
-  if (/^\/(book|r|v|l|consent|reset|pay|slot)(\/|$)/.test(pathname)) {
+  if (/^\/(book|chat|r|v|l|consent|reset|pay|slot)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
+        <Route path="/chat/:slug" element={<WebChatPage />} />
         <Route path="/r/:token" element={<VisitReplyPage />} />
         <Route path="/v/:code?" element={<VerifyPage />} />
         <Route path="/consent/:token" element={<ConsentSignPage />} />
@@ -86,6 +89,8 @@ function Routed() {
         <Route path="/patients" element={<PatientsPage />} />
         <Route path="/patients/:id" element={<PatientFilePage />} />
         <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/inbox" element={<InboxPage />} />
+        <Route path="/coaching" element={<CoachingPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/insurance" element={<InsurancePage />} />
         <Route path="/lab" element={<LabRoute />} />

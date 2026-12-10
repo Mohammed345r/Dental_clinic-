@@ -1,3 +1,5 @@
+import { chatPublicRoutes, inboxRoutes, metaHookRoutes } from './routes/inbox.js';
+import { coachingRoutes } from './routes/coaching.js';
 import { einvoiceRoutes, publicPayRoutes } from './routes/einvoice.js';
 import { insuranceRoutes } from './routes/insurance.js';
 import { intelligenceRoutes, publicSlotRoutes, reportingRoutes } from './routes/intelligence.js';
@@ -101,6 +103,10 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(publicPayRoutes, { prefix: '/v1/public' });
   await app.register(insuranceRoutes, { prefix: '/v1/clinic' });
   await app.register(operationsRoutes, { prefix: '/v1/clinic' });
+  await app.register(inboxRoutes, { prefix: '/v1/clinic' });
+  await app.register(chatPublicRoutes, { prefix: '/v1/public' });
+  await app.register(metaHookRoutes, { prefix: '/v1/hooks' });
+  await app.register(coachingRoutes, { prefix: '/v1/clinic' });
   await app.register(intelligenceRoutes, { prefix: '/v1/clinic' });
   await app.register(publicSlotRoutes, { prefix: '/v1/public' });
   await app.register(reportingRoutes, { prefix: '/v1/reporting' });

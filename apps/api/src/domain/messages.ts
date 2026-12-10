@@ -105,6 +105,15 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `${s(p.first_name)}، تركيبتك جاهزة في ${s(p.clinic)}. احجز موعد التركيب من هنا: ${s(p.book_link)}`,
     en: (p) => `${s(p.first_name)}, your dental work is ready at ${s(p.clinic)}. Book your fitting here: ${s(p.book_link)}`,
   },
+  // LOY-INBOX: an agent's reply, sent as written.
+  inbox_reply: {
+    ar: (p) => s(p.text),
+    en: (p) => s(p.text),
+  },
+  inbox_new: {
+    ar: (p) => `رسالة جديدة من ${s(p.from)} على ${s(p.channel)}: ${s(p.preview)}`,
+    en: (p) => `New message from ${s(p.from)} on ${s(p.channel)}: ${s(p.preview)}`,
+  },
   partner_invite: {
     ar: (p) => `${s(p.clinic)} بتدعوك تستلم حالات المعمل على بوابة شركاء HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `${s(p.clinic)} invites you to receive lab cases on the HOLOOL Dental partner portal: ${s(p.link)}`,

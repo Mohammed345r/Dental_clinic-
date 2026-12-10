@@ -164,7 +164,7 @@ describe('patient replies (FR-REM-02)', () => {
     await processOutbox(500); // the confirmation goes out
     const hook = (body: unknown, headers = HOOK) => app.inject({ method: 'POST', url: '/v1/hooks/inbound-message', payload: body as object, headers });
     expect((await hook({ channel: 'whatsapp', from: m, text: '1' }, { 'x-hook-secret': 'wrong' } as any)).statusCode).toBe(401);
-    expect((await hook({ channel: 'whatsapp', from: m, text: 'what time?' })).json()).toEqual({ matched: true, understood: false });
+    expect((await hook({ channel: 'whatsapp', from: m, text: 'what time?' })).json()).toMatchObject({ matched: true, understood: false });
     expect((await hook({ channel: 'whatsapp', from: m.slice(1), text: 'تأكيد' })).json()).toMatchObject({ matched: true, action: 'confirm' });
     expect((await hook({ channel: 'whatsapp', from: '+201999999999', text: '1' })).json()).toEqual({ matched: false });
     const appt = (await owner.get(`/v1/clinic/schedule/appointments?from=${at(day(5), '00:00')}&to=${at(day(6), '00:00')}`)).body.find((x: any) => x.id === a.id);

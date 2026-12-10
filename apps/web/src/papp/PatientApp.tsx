@@ -14,7 +14,7 @@ import { Icon, LogoMark } from '../icons';
 import { papi, psession, type Me, type Profile, type PVisit } from './api';
 import { FileTab, MedsPage, PlansPage, ConsentsPage } from './Records';
 import { MoneyTab, ReferPage, FamilyPage } from './Money';
-import { MoreTab, ExportPage, PrivacyPage } from './More';
+import { MoreTab, ExportPage, PrivacyPage, ChatPage } from './More';
 
 interface PCtx { me: Me; reload: () => Promise<void>; signOut: () => void }
 const Ctx = createContext<PCtx | null>(null);
@@ -255,6 +255,7 @@ function ProfileShell() {
         <Route path="refer" element={<ReferPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
         <Route path="more" element={<MoreTab />} />
+        <Route path="chat" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="home" replace />} />
       </Routes>
       <nav className="tabbar" aria-label={t('pa_title')}>
@@ -311,6 +312,7 @@ function HomeTab() {
   };
   const tiles: [string, string, Key][] = [
     ...(has('booking') ? [['book', 'calendar-check', 'pa_bookNow'] as [string, string, Key]] : []),
+    ...(has('chat') ? [['chat', 'messages', 'pa_chat'] as [string, string, Key]] : []),
     ...(has('medications') ? [['meds', 'supplies', 'pa_meds'] as [string, string, Key]] : []),
     ...(has('plans') ? [['plans', 'tooth', 'pa_plans'] as [string, string, Key]] : []),
     ...(has('referrals') ? [['refer', 'patients', 'pa_refer'] as [string, string, Key]] : []),

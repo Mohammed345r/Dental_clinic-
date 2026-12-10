@@ -11,12 +11,13 @@ import { fmtVisit } from '../domain/time.js';
 import { tenantEntitlements } from './access.js';
 import { randomBytes } from 'node:crypto';
 
-export type Channel = 'email' | 'sms' | 'whatsapp' | 'push' | 'in_app';
+export type Channel = 'email' | 'sms' | 'whatsapp' | 'push' | 'in_app' | 'messenger' | 'instagram';
 const COUNTED: Channel[] = ['sms', 'whatsapp'];
 const MAX_ATTEMPTS = 5;
 
 export interface Provider {
-  send(m: { channel: Channel; to: string; text: string }): Promise<{ ref: string }>;
+  /** `auth` carries the clinic's page token for Messenger and Instagram replies. */
+  send(m: { channel: Channel; to: string; text: string; auth?: { token: string } }): Promise<{ ref: string }>;
 }
 
 /** Development provider: keeps what it "sent" in memory; recipients ending in 0000 fail (for tests). */
@@ -48,6 +49,14 @@ export async function enqueue(db: Db, m: {
     `INSERT INTO outbox (tenant_id, channel, template, recipient, payload, send_after, patient_id, appointment_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [m.tenantId, m.channel, m.template, m.recipient, JSON.stringify(m.payload), m.sendAfter ?? new Date(), m.patientId ?? null, m.appointmentId ?? null]);
+}
+
+/** Like enqueue, for the clinic's own messages, returning the row id (a partner may queue but not read the outbox). */
+export async function enqueueReturning(db: Db, m: Parameters<typeof enqueue>[1]): Promise<number> {
+  return Number((await db.query(
+    `INSERT INTO outbox (tenant_id, channel, template, recipient, payload, send_after, patient_id, appointment_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [m.tenantId, m.channel, m.template, m.recipient, JSON.stringify(m.payload), m.sendAfter ?? new Date(), m.patientId ?? null, m.appointmentId ?? null])).rows[0].id);
 }
 
 /** Everything a patient message about one visit needs, formatted in the branch's timezone and the patient's language. */
@@ -190,10 +199,22 @@ export async function processOutbox(limit = 50) {
         r.recipient = to.recipient; r.payload = { ...r.payload, ...to.payload };
         await db.query('UPDATE outbox SET recipient = $2, payload = $3 WHERE id = $1', [r.id, r.recipient, JSON.stringify(r.payload)]);
       }
+      // Messenger and Instagram replies go through the clinic's page ("meta:<inbox channel>:<user id>").
+      let auth: { token: string } | undefined;
+      let to = r.recipient;
+      if (r.recipient.startsWith('meta:')) {
+        const [, channelId, psid] = r.recipient.split(':');
+        const ch = (await db.query('SELECT access_token FROM inbox_channels WHERE id = $1 AND active', [channelId])).rows[0];
+        if (!ch) {
+          await db.query(`UPDATE outbox SET status = 'failed', last_error = 'channel_disconnected' WHERE id = $1`, [r.id]);
+          result.failed++; continue;
+        }
+        to = psid; auth = ch.access_token ? { token: ch.access_token } : undefined;
+      }
       const payload = { ...r.payload, link: linkFor(r.template, r.payload) };
       const text = render(r.template, payload, payload.locale === 'en' ? 'en' : 'ar');
       try {
-        const { ref } = await provider.send({ channel: r.channel, to: r.recipient, text });
+        const { ref } = await provider.send({ channel: r.channel, to, text, auth });
         await db.query(`UPDATE outbox SET status = 'sent', sent_at = now(), provider_ref = $2, body = $3, counted = $4, attempts = attempts + 1 WHERE id = $1`,
           [r.id, ref, text, counted]);
         if (counted) sentThisMonth.set(r.tenant_id, sentThisMonth.get(r.tenant_id)! + 1);

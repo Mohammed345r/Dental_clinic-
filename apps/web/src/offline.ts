@@ -102,13 +102,15 @@ export function useOffline() {
  * Keep today's patients on this device while online (FR-OFF-01): reading their files once, quietly, lets the
  * service worker answer them later without the internet. Runs at most every 20 minutes per branch.
  */
-export function warmToday(patientIds: string[]) {
+export function warmToday(patientIds: string[], can: (module: string) => boolean) {
   if (!navigator.serviceWorker?.controller || !navigator.onLine) return;
   const mark = `holool.warm.${localStorage.getItem('holool.branch') ?? ''}`;
   if (Date.now() - Number(localStorage.getItem(mark) ?? 0) < 20 * 60_000) return;
   localStorage.setItem(mark, String(Date.now()));
   // Not /medical: opening it is recorded in the audit log as a read, and nobody read it.
-  const parts = ['', '/alerts', '/chart', '/notes', '/account', '/plans', '/prescriptions', '/wallet'];
+  // Only the parts this person's role opens: the rest would be refused anyway.
+  const NEED: Record<string, string> = { '/chart': 'CLN-ODO', '/notes': 'PLT-HIS', '/account': 'RCM-BILL', '/plans': 'TPL-PLAN', '/prescriptions': 'CLN-RX', '/wallet': 'LOY-WALLET' };
+  const parts = ['', '/alerts', '/chart', '/notes', '/account', '/plans', '/prescriptions', '/wallet'].filter((p) => !NEED[p] || can(NEED[p]));
   const token = localStorage.getItem('holool.token'), branch = localStorage.getItem('holool.branch');
   const headers: Record<string, string> = { 'x-holool-prefetch': 'offline', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(branch ? { 'x-branch-id': branch } : {}) };
   (async () => {

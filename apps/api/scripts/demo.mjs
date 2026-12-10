@@ -283,4 +283,41 @@ await O('PUT', `/clinic/patients/${pts[1].id}/risk-factors`, { sugar: 'low', flu
   await raw(lab, `/partner/cases/${al.id}/invoice?amount=12500&ref=CD-1042&name=CD-1042.pdf`, Buffer.from('%PDF-1.4 demo invoice'), 'application/pdf');
 }
 
+// Phase 6b: omnichannel inbox (WhatsApp, website chat, a lead) and ambient coaching on signed visits.
+{
+  await O('POST', '/clinic/inbox/channels', { channel: 'whatsapp', external_id: '1029384756', label: 'واتساب العيادة' });
+  await O('POST', '/clinic/inbox/channels', { channel: 'webchat', label: 'شات الموقع', bot_enabled: true });
+  await O('POST', '/clinic/inbox/templates', { title: 'ترحيب', body: 'أهلاً {name}، معاك {clinic}. تحب تحجز؟ احجز من هنا: {booking_link} أو اكتب سؤالك وحد من الفريق هيرد عليك.', use_for_bot: true });
+  await O('POST', '/clinic/inbox/templates', { title: 'المواعيد والعنوان', body: 'مواعيد العيادة من ١٠ الصبح لـ ٩ بالليل كل يوم ما عدا الجمعة. العنوان والخريطة في صفحة الحجز: {booking_link}', use_for_bot: true });
+  await O('POST', '/clinic/inbox/templates', { title: 'أسعار التنظيف', body: 'تنظيف الجير بيبدأ من ٦٠٠ جنيه، والكشف الأول مجاناً مع الحجز أونلاين.' });
+  const wa = (from, text) => call(null, 'POST', '/hooks/inbound-message', { channel: 'whatsapp', from, to: '1029384756', text }, null, { 'x-hook-secret': process.env.INBOUND_HOOK_SECRET ?? 'dev-inbound-secret' });
+  const r1 = await wa('+201005556667', 'السلام عليكم، الضرس اللي اتحشى امبارح لسه بيوجعني مع الأكل');
+  await wa('+201005556667', 'ينفع آجي النهارده؟');
+  const r2 = await wa('+201223334445', 'لو سمحت عايزة أعرف سعر التبييض');
+  await wa('+201099887766', 'مساء الخير، عندكم تقويم شفاف؟ وبكام تقريباً؟');
+  if (r2.conversation_id) {
+    await O('POST', `/clinic/inbox/${r2.conversation_id}/messages`, { body: 'أهلاً يا نور، التبييض في العيادة بـ ٣٥٠٠ جنيه وبياخد جلسة واحدة. تحبي نحجزلك؟' });
+    await wa('+201223334445', 'تمام، الأسبوع الجاي يناسبني');
+    await O('POST', `/clinic/inbox/${r2.conversation_id}/messages`, { body: 'المريضة سألت عن التقسيط، نتابع معاها بعد الكشف', note: true });
+  }
+  if (r1.conversation_id) await O('PATCH', `/clinic/inbox/${r1.conversation_id}`, { assignee_id: karim });
+  const slug = (await O('GET', '/clinic/inbox/channels')).channels.find((c) => c.channel === 'webchat').external_id;
+  const chat = await call(null, 'POST', `/public/chat/${slug}/start`, { name: 'ياسمين', text: 'أهلاً، هو الكشف بكام؟' });
+  await call(null, 'POST', `/public/chat/${slug}/messages`, { token: chat.token, text: 'عايزة أكلم حد من العيادة' });
+
+  // Signed visits for coaching: Karim explains well and the patient accepts; Hala's visit leaves questions open.
+  const K = (await call(null, 'POST', '/auth/login', { login: 'karim@demo.local', password: 'demo-pass-123' })).token;
+  const H = (await call(null, 'POST', '/auth/login', { login: 'hala@demo.local', password: 'demo-pass-123' })).token;
+  const visit = async (tok, pid, text) => {
+    const D = (m, p, b) => call(tok, m, p, b, br);
+    const s = await D('POST', `/clinic/patients/${pid}/scribe`, { consent: true, consent_method: 'verbal', language: 'ar-EG' });
+    await D('POST', `/clinic/scribe/${s.id}/transcript`, { text });
+    await D('POST', `/clinic/scribe/${s.id}/end`, { seconds: 540 });
+    await D('POST', `/clinic/scribe/${s.id}/sign`, { note: { complaint: 'ألم', plan: 'حسب الخطة' } });
+  };
+  await visit(K, pts[5].id, ['الدكتور: بص على الأشعة دي، الضرس 36 فيه تسوس واصل للعصب.', 'الدكتور: عندك اختيارين: علاج عصب وطربوش بورسلين، أو خلع وزرعة بعدين. العلاج هيحافظ على الضرس.', 'الدكتور: لو سبناه الالتهاب هيزيد. التكلفة ٤٥٠٠ وممكن تقسيط على ٣ شهور.', 'المريض: هو العلاج بيوجع؟', 'الدكتور: لا، تحت بنج كامل. عندك أي سؤال تاني؟ نحجز الجلسة الجاية الأسبوع ده.'].join('\n'));
+  await visit(K, pts[4].id, ['الدكتور: محتاجين زرعة مكان 46.', 'المريض: هي الزرعة بتعيش قد إيه؟', 'المريض: وهل فيه حل أرخص؟', 'الدكتور: السكرتارية هتقولك على التفاصيل.'].join('\n'));
+  await visit(H, pts[2].id, ['الدكتور: عندك جير كتير ونزيف في اللثة.', 'الدكتور: هنعمل تنظيف عميق على جلستين والتكلفة ١٢٠٠.', 'المريض: هو التنظيف بيضعف السنان؟', 'الدكتور: لا خالص، بالعكس بيحمي اللثة. لو عندك أي سؤال قوليلي، ونحجز الجلسة التانية بعد أسبوعين.'].join('\n'));
+}
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

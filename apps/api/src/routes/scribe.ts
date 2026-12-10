@@ -18,6 +18,7 @@ import { AiUnavailable, aiProvider, logUsage } from '../services/ai.js';
 import { patientContext } from '../services/clinical-context.js';
 import { visiblePatient } from '../services/patients.js';
 import { assertWithinLimit } from '../services/usage.js';
+import { reviewAfterSign } from './coaching.js';
 
 const S = { module: 'CLN-SCRIBE' };
 const NOTES = { module: 'PLT-HIS' };
@@ -141,6 +142,9 @@ export async function scribeRoutes(app: FastifyInstance) {
       `INSERT INTO clinical_notes (tenant_id, patient_id, branch_id, appointment_id, author_id, source, body) VALUES ($1,$2,$3,$4,$5,'scribe',$6) RETURNING id`,
       [ctx.tenantId, s.patient_id, ctx.branchId, appt, ctx.userId, JSON.stringify(body)])).rows[0];
     await db.query(`UPDATE scribe_sessions SET status = 'signed', note_id = $2 WHERE id = $1`, [s.id, n.id]);
+    // FR-SCR-04 / FR-CCH-01: a signed, consented visit feeds coaching when the clinic has it.
+    const lang = s.language === 'en-US' ? 'en' : 'ar';
+    db.afterCommit?.(() => reviewAfterSign(ctx.tenantId, s.id, lang));
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'scribe.sign', entity: 'patient', entityId: s.patient_id,
       after: { session: s.id, note: n.id, edited: s.draft ? JSON.stringify(noteSchema.parse(s.draft)) !== JSON.stringify(body) : true } });
     return loadSession(db, ctx, s.id);

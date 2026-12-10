@@ -30,6 +30,7 @@ import { newReferralCode, pointsBalance, tagReferral } from '../services/loyalty
 import { scheduleVisitMessages, sendNow } from '../services/outbox.js';
 import { createPatient, linkPatientToBranch } from '../services/patients.js';
 import { walletBalance, walletMove } from '../services/wallet.js';
+import { receive, threadForPatient } from '../services/inbox.js';
 import { account as patientAccount } from './billing.js';
 import { applyReply, bookableBranch, bookableDentists, bookableProcedure, publicVisit, slotsFor, VISIT } from './engagement.js';
 import { fileUrl } from './images.js';
@@ -43,7 +44,7 @@ const mobileSchema = z.string().trim().regex(/^\+[0-9]{8,15}$/, 'Mobile in inter
 /** What the app shows for a clinic, by the module behind it (17.2). */
 const FEATURES: Record<string, string> = {
   booking: 'ENG-BOOK', file: 'PLT-HIS', medications: 'CLN-RX', consents: 'CLN-RX', plans: 'TPL-PLAN', payments: 'RCM-BILL',
-  wallet: 'LOY-WALLET', family: 'LOY-FAMILY', referrals: 'LOY-REFER', images: 'IMG-CLOUD',
+  wallet: 'LOY-WALLET', family: 'LOY-FAMILY', referrals: 'LOY-REFER', images: 'IMG-CLOUD', chat: 'LOY-INBOX',
 };
 const featuresOf = (ent: Entitlements) => ent.access === 'none' ? [] : Object.entries(FEATURES).filter(([, m]) => ent.modules.has(m)).map(([f]) => f);
 
@@ -288,6 +289,24 @@ export async function patientAppRoutes(app: FastifyInstance) {
       },
     };
   }));
+
+  // ── Chat with the clinic (FRD 17, LOY-INBOX): joins the patient's thread in the clinic's inbox.
+  const chatMessages = async (db: Db, patientId: string) => {
+    const c = (await db.query('SELECT id FROM conversations WHERE patient_id = $1', [patientId])).rows[0];
+    if (!c) return [];
+    return (await db.query(
+      `SELECT m.id::text AS id, m.kind, m.channel, m.body, CASE WHEN m.author_kind = 'agent' THEN m.author_name END AS author_name, m.author_kind, m.created_at
+         FROM conversation_messages m WHERE m.conversation_id = $1 AND m.kind IN ('in', 'out') ORDER BY m.id DESC LIMIT 100`, [c.id])).rows.reverse();
+  };
+  app.get('/p/:link/chat', profile('chat', async (db, c) => ({ messages: await chatMessages(db, c.link.patient_id) })));
+  app.post('/p/:link/chat', profile('chat', async (db, c, req, reply) => {
+    const b = z.object({ text: z.string().trim().min(1).max(1000) }).parse(req.body);
+    rateLimit(`app-chat:${c.a.id}`, 30, 10 * 60_000);
+    await threadForPatient(db, c.link.tenant_id, c.link.patient_id);
+    await receive(db, { tenantId: c.link.tenant_id, channel: 'app', text: b.text, patientId: c.link.patient_id, name: c.a.name ?? undefined });
+    reply.status(201);
+    return { messages: await chatMessages(db, c.link.patient_id) };
+  }, { write: true }));
 
   // ── Visits and booking (ENG-BOOK)
   app.get('/p/:link/visits', profile(null, async (db, c) => (await db.query(

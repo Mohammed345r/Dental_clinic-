@@ -63,6 +63,16 @@ export interface AiProvider {
   translate(i: { text: string; to: 'ar' | 'en' }): Promise<{ text: string } & Usage>;
   /** FR-LCM-04: the whole case thread in a few lines: where it stands, what was decided, what is open. */
   summarizeCase(i: { context: string; locale: 'ar' | 'en' }): Promise<{ summary: string; open_items: string[] } & Usage>;
+  /** FR-OMN-04: a conversation in a few lines, and which approved templates fit the next reply (ids only). */
+  inboxAssist(i: { thread: string; templates: { id: string; title: string; body: string }[]; locale: 'ar' | 'en' }): Promise<InboxAssist & Usage>;
+  /** FR-CCH-02: how a visit explained the plan, what went unanswered, and what was said. */
+  coachVisit(i: { transcript: string; plan: string; locale: 'ar' | 'en' }): Promise<VisitCoaching & Usage>;
+}
+export interface InboxAssist { summary: string; template_ids: string[] }
+export const COACH_THEMES = ['options_offered', 'cost_discussed', 'benefits_explained', 'risks_explained', 'visual_aids', 'next_steps', 'questions_invited'] as const;
+export interface VisitCoaching {
+  score: number; summary: string; strengths: string[]; improvements: string[]; unanswered: string[];
+  themes: Record<typeof COACH_THEMES[number], boolean>;
 }
 export interface NerveRead { proximity: 'no_contact' | 'within_2mm' | 'contact'; confidence: number; note: string }
 
@@ -176,6 +186,21 @@ const CaseSummarySchema = z.object({ summary: z.string(), open_items: z.array(z.
 const CASE_SUMMARY_SYSTEM = `You summarise the thread of one dental lab case for the dentist or the lab: the prescription, the design versions and decisions, the production steps, and the comments in order.
 Write 3 to 6 short sentences on where the case stands and what was decided, then list what is still open (questions not answered, changes asked for, missing files). Use only what the thread says; no markdown.`;
 
+const InboxAssistSchema = z.object({ summary: z.string(), template_ids: z.array(z.string()) });
+const INBOX_SYSTEM = `You help a dental clinic's front-desk agent with one patient conversation that may span WhatsApp, SMS, Messenger, Instagram, the website chat and the patient app.
+Summarise in 2 to 4 short sentences who is writing, what they want and what is still open. Then pick up to 3 of the clinic's approved reply templates that fit the next reply, best first, by id.
+Pick only ids from the list given; pick none if none fits. Never write a reply of your own. No markdown.`;
+const CoachSchema = z.object({
+  score: z.number().int().min(1).max(5), summary: z.string(), strengths: z.array(z.string()), improvements: z.array(z.string()), unanswered: z.array(z.string()),
+  themes: z.object({ options_offered: z.boolean(), cost_discussed: z.boolean(), benefits_explained: z.boolean(), risks_explained: z.boolean(), visual_aids: z.boolean(), next_steps: z.boolean(), questions_invited: z.boolean() }),
+});
+const COACH_SYSTEM = `You coach a dentist or treatment coordinator on how they present treatment, from the transcript of one recorded visit (the patient consented to the recording).
+Score how well the treatment plan was explained, 1 (not explained) to 5 (clear, complete, checked the patient understood).
+List up to 3 strengths and up to 3 specific improvements, written to the person, kind and practical.
+List the patient's questions that were not answered, in the patient's words, shortened.
+Mark which of these happened: options offered, cost discussed, benefits explained, risks explained, visual aids used (X-ray, photos, model, screen), next steps agreed, questions invited.
+Judge only the communication, never the clinical decisions. Use only what the transcript says. No markdown.`;
+
 export function claudeProvider(client = new Anthropic()): AiProvider {
   async function structured<T>(schema: z.ZodType<T>, system: string, text: string, maxTokens: number) {
     const res = await client.beta.messages.parse({
@@ -230,6 +255,15 @@ export function claudeProvider(client = new Anthropic()): AiProvider {
     },
     async summarizeCase(i) {
       const r = await structured(CaseSummarySchema, CASE_SUMMARY_SYSTEM, `<case>\n${i.context}\n</case>\n\nWrite in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 3000);
+      return { ...r.out, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+    },
+    async inboxAssist(i) {
+      const list = i.templates.map((t) => `<template id="${t.id}" title="${t.title}">\n${t.body}\n</template>`).join('\n');
+      const r = await structured(InboxAssistSchema, INBOX_SYSTEM, `<templates>\n${list}\n</templates>\n\n<conversation>\n${i.thread}\n</conversation>\n\nWrite the summary in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 2000);
+      return { ...r.out, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+    },
+    async coachVisit(i) {
+      const r = await structured(CoachSchema, COACH_SYSTEM, `<plan>\n${i.plan || 'No written plan.'}\n</plan>\n\n<visit_transcript>\n${i.transcript}\n</visit_transcript>\n\nWrite in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 4000);
       return { ...r.out, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
     },
     async nerveProximity(i) {
@@ -361,6 +395,37 @@ export const fakeProvider: AiProvider = {
     const head = lines.filter((l) => /^(Case|Stage|Design|Step)/.test(l)).slice(0, 4);
     const open = lines.filter((l) => /\?\s*$|؟\s*$/.test(l)).map((l) => l.replace(/^[^:]+:\s*/, '')).slice(0, 5);
     return { summary: head.join(' — ') || (i.locale === 'ar' ? 'لا يوجد ما يلخص بعد.' : 'Nothing to summarise yet.'), open_items: open, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
+  },
+  async inboxAssist(i) {
+    // The fake ranks templates by the words they share with the contact's last lines.
+    const lines = i.thread.split('\n').filter((l) => l.trim());
+    const last = lines.filter((l) => /^(Contact|In)/i.test(l)).slice(-3).join(' ').toLowerCase();
+    const words = new Set(last.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+    const ranked = i.templates
+      .map((t) => ({ id: t.id, n: `${t.title} ${t.body}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => words.has(w)).length }))
+      .filter((t) => t.n > 0).sort((a, b) => b.n - a.n).slice(0, 3).map((t) => t.id);
+    return { summary: lines.slice(-2).join(' — ') || (i.locale === 'ar' ? 'محادثة فاضية.' : 'Empty conversation.'), template_ids: ranked, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
+  },
+  async coachVisit(i) {
+    const t = i.transcript;
+    const has = (re: RegExp) => re.test(t);
+    const themes = {
+      options_offered: has(/option|alternative|خيار|بديل|اختيار/i), cost_discussed: has(/cost|price|pay|سعر|تكلفة|تمن|ادفع|تقسيط/i),
+      benefits_explained: has(/benefit|protect|save|فايدة|هيحمي|هيحافظ|ميزة/i), risks_explained: has(/risk|if we don.t|lose|خطر|لو سبناه|هتخسر|مضاعفات/i),
+      visual_aids: has(/x-?ray|photo|screen|أشعة|صورة|الشاشة/i), next_steps: has(/next visit|book|appointment|الزيارة الجاية|نحجز|ميعاد/i),
+      questions_invited: has(/any questions|عندك أي سؤال|في أسئلة|حاجة مش واضحة/i),
+    };
+    const n = Object.values(themes).filter(Boolean).length;
+    const sentences = t.split(/\n|(?<=[.!؟?])\s+/).map((x) => x.trim()).filter(Boolean);
+    const unanswered = sentences.filter((x, k) => /[?؟]$/.test(x) && /^(patient|المريض|مريض)\s*:/i.test(x) && !(sentences[k + 1] ?? '').match(/^(dentist|doctor|الدكتور|الطبيب)\s*:/i))
+      .map((x) => x.replace(/^[^:]+:\s*/, '')).slice(0, 5);
+    const ar = i.locale === 'ar';
+    return {
+      score: Math.max(1, Math.min(5, 1 + Math.round(n * 4 / 7))), summary: ar ? `اتكلمت عن ${n} من 7 نقاط أساسية في شرح الخطة.` : `Covered ${n} of 7 key points when presenting the plan.`,
+      strengths: [themes.visual_aids && (ar ? 'استخدمت الأشعة في الشرح' : 'Used the X-ray to explain'), themes.options_offered && (ar ? 'عرضت أكتر من اختيار' : 'Offered more than one option')].filter(Boolean) as string[],
+      improvements: [!themes.cost_discussed && (ar ? 'وضّح التكلفة وطرق الدفع' : 'Explain the cost and how to pay'), !themes.questions_invited && (ar ? 'اسأل المريض لو عنده أسئلة قبل ما تخلص' : 'Ask for questions before you finish'), !themes.risks_explained && (ar ? 'وضّح إيه اللي هيحصل لو العلاج اتأجل' : 'Say what happens if treatment waits')].filter(Boolean).slice(0, 3) as string[],
+      unanswered, themes, model: 'fake-writer', inputTokens: 0, outputTokens: 0,
+    };
   },
   async nerveProximity(i) {
     const ar = i.locale === 'ar';
