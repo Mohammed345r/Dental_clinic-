@@ -749,3 +749,5 @@ rect.fnd-draft { fill: none; stroke: #a78bfa; stroke-dasharray: 4 3; }
 .tabbar ~ .toast { bottom: 96px; }
 .qa.three { grid-template-columns: repeat(3, 1fr); }
 a.banner { text-decoration: none; }
+.tbl tr.clickable { cursor: pointer; }
+.tbl tr.clickable:hover td { background: var(--brand); }

@@ -174,4 +174,17 @@ const plan2 = await O('POST', `/clinic/patients/${mona}/plans`, { title: 'تنظ
 ] }).catch(() => null);
 if (plan2) await O('POST', `/clinic/plans/${plan2.id}/present`, {});
 
+// Insurance (FRD 11): a TPA the clinic works with, Mona's policy checked, and her root canal claimed with the panoramic attached.
+const payer = await O('POST', '/clinic/payers', { name: 'ميدنت لإدارة التأمين الطبي', rail: 'tpa', payer_code: 'MEDNET-EG', rules: {
+  coverage: { default: 50, checkup: 100, hygiene: 80, restorative: 80, endo: 70, prosthetic: 50, surgery: 60, cosmetic: 0, ortho: 0 },
+  copay_pct: 10, annual_limit: 15000, xray_required: ['endo', 'surgery'], preauth_over: 8000, exclusions: ['WHITEN'],
+  frequency: [{ match: 'SCALE', months: 6, max: 1 }],
+}, policy_text: 'وثيقة ميدنت فئة ذهبية: الكشف مغطى بالكامل. التنظيف مرة كل ٦ شهور بنسبة ٨٠٪. الحشو ٨٠٪. علاج العصب ٧٠٪ ولازم أشعة قبل وبعد. التركيبات والزرع ٥٠٪ وأي إجراء فوق ٨٠٠٠ جنيه محتاج موافقة مسبقة. التبييض والتجميل مش مغطيين. تحمّل المريض ١٠٪ والحد السنوي ١٥٠٠٠ جنيه.' });
+const pol = await O('POST', `/clinic/patients/${mona}/policies`, { payer_id: payer.id, member_no: 'MN-4471029', policy_no: 'GOLD-2026-118', class: 'ذهبية', valid_from: `${new Date().getFullYear()}-01-01`, valid_to: `${new Date().getFullYear()}-12-31` });
+await O('POST', `/clinic/policies/${pol.id}/eligibility`, {});
+await O('POST', `/clinic/patients/${pts[1].id}/policies`, { payer_id: payer.id, member_no: 'MN-5530017', class: 'فضية' });
+const claimable = await O('GET', `/clinic/patients/${mona}/claimable`);
+const claim = await O('POST', `/clinic/patients/${mona}/claims`, { kind: 'claim', charge_ids: claimable.map((c) => c.id) });
+if (claim.clean) await O('POST', `/clinic/claims/${claim.id}/submit`, {});
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

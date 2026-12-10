@@ -27,5 +27,12 @@ if (config.outboxWorker) {
 // E-invoices the authority could not take yet (network, server errors) are sent again with backoff (RCM-EINV).
 if (config.outboxWorker) {
   const { processEinvoices } = await import('./services/einvoice.js');
-  setInterval(() => { processEinvoices().catch((e) => app.log.error(e, 'einvoice worker')); }, 60_000).unref();
+  const { pollClaims, checkUpcoming } = await import('./services/insurance.js');
+  const { withPlatform } = await import('./db/tx.js');
+  setInterval(() => {
+    processEinvoices().catch((e) => app.log.error(e, 'einvoice worker'));
+    // FR-RAIL-03: claim answers from the rails; FR-ELG-01: eligibility before the next two days' visits.
+    pollClaims().catch((e) => app.log.error(e, 'claims worker'));
+    withPlatform((db) => checkUpcoming(db)).catch((e) => app.log.error(e, 'eligibility worker'));
+  }, 60_000).unref();
 }

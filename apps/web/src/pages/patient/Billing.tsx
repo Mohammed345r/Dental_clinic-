@@ -10,10 +10,10 @@ import { EI_TONE } from '../Tax';
 import type { Patient } from '../PatientFile';
 
 interface Account {
-  charges: { id: string; description: string; name_ar: string | null; name_en: string | null; tooth: string | null; amount: number; posted_at: string; invoice_id: string | null }[];
+  charges: { id: string; description: string; name_ar: string | null; name_en: string | null; tooth: string | null; amount: number; posted_at: string; invoice_id: string | null; insurance_share?: number }[];
   receipts: { id: string; number: string; total: number; received_at: string; received_by: string; payments: { method: string; amount: string; reference: string | null }[] }[];
   invoices: { id: string; number: string; kind: 'invoice' | 'credit_note'; total: number; vat: number; reason: string | null; original_invoice_id: string | null; issued_at: string; einvoice_status: string | null }[];
-  totals: { charged: number; credited: number; paid: number; balance: number };
+  totals: { charged: number; credited: number; paid: number; balance: number; insurance?: number };
 }
 interface Shift { id: string; opened_at: string; opening_float: string }
 interface Wallet {
@@ -61,6 +61,7 @@ export function BillingTab({ patient }: { patient: Patient }) {
           <Stat label={t('charged')} value={money(acc.totals.charged)} />
           <Stat label={t('paid')} value={money(acc.totals.paid)} />
           <Stat label={t('credited')} value={money(acc.totals.credited)} />
+          {!!acc.totals.insurance && <Stat label={t('ins_share')} value={money(acc.totals.insurance)} />}
           <Stat label={t('balance')} value={money(acc.totals.balance)} tone={acc.totals.balance > 0 ? 'danger' : 'success'} />
         </div>
 
@@ -74,7 +75,7 @@ export function BillingTab({ patient }: { patient: Patient }) {
                 <td className="muted small" style={{ width: 120, whiteSpace: 'nowrap' }}>{fmtDate(c.posted_at, locale)}</td>
                 <td>{c.name_ar ? pick({ name_ar: c.name_ar, name_en: c.name_en ?? c.description }) : c.description}{c.tooth && <span className="num muted"> · {c.tooth}</span>}</td>
                 <td>{!c.invoice_id && <span className="chip chip-warning">{t('uninvoiced')}</span>}</td>
-                <td className="end num">{money(c.amount)}</td>
+                <td className="end num">{money(c.amount)}{!!c.insurance_share && <span className="muted small" style={{ display: 'block' }}>{t('ins_share')} {money(c.insurance_share)}</span>}</td>
               </tr>
             ))}</tbody></table>
           )}

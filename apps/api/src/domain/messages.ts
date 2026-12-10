@@ -68,6 +68,10 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `أهلًا ${s(p.name)}، ${s(p.clinic)} بعتتلك لينك دفع بمبلغ ${s(p.amount)}. ادفع بالكارت من هنا: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, ${s(p.clinic)} has sent you a payment link for ${s(p.amount)}. Pay by card here: ${s(p.link)}`,
   },
+  insurance_estimate: {
+    ar: (p) => `أهلًا ${s(p.name)}، ده نصيبك المتوقع من خطة "${s(p.plan)}" بعد تغطية ${s(p.payer)}: ${s(p.lines)}. أي سؤال كلّم ${s(p.clinic)}.`,
+    en: (p) => `Hi ${s(p.name)}, your expected share of the plan "${s(p.plan)}" after ${s(p.payer)} cover: ${s(p.lines)}. Questions? Contact ${s(p.clinic)}.`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

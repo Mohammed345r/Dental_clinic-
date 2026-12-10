@@ -21,7 +21,7 @@ async function openShift(db: Db, ctx: ClinicCtx) {
 
 export async function account(db: Db, patientId: string) {
   const charges = (await db.query(
-    `SELECT c.id, c.description, c.tooth, c.amount, c.posted_at, c.invoice_id, c.branch_id, pr.name_ar, pr.name_en
+    `SELECT c.id, c.description, c.tooth, c.amount, c.insurance_share, c.posted_at, c.invoice_id, c.branch_id, pr.name_ar, pr.name_en
        FROM charges c LEFT JOIN procedures pr ON pr.id = c.procedure_id WHERE c.patient_id = $1 ORDER BY c.posted_at`, [patientId])).rows;
   const receipts = (await db.query(
     `SELECT r.id, r.number, r.total, r.received_at, u.name AS received_by,
@@ -35,13 +35,15 @@ export async function account(db: Db, patientId: string) {
     `SELECT i.id, i.number, i.kind, i.total, i.vat, i.reason, i.original_invoice_id, i.issued_at, e.status AS einvoice_status
        FROM invoices i LEFT JOIN einvoice_documents e ON e.invoice_id = i.id WHERE i.patient_id = $1 ORDER BY i.issued_at`, [patientId])).rows;
   const charged = charges.reduce((s, c) => s + Number(c.amount), 0);
+  // What an insurer approved or is still deciding is not the patient's to pay (RCM-RAILS).
+  const insurance = charges.reduce((s, c) => s + Number(c.insurance_share), 0);
   const credited = invoices.filter((i) => i.kind === 'credit_note').reduce((s, i) => s + Number(i.total), 0);
   const paid = receipts.reduce((s, r) => s + Number(r.total), 0) - toWallet;
   return {
-    charges: charges.map((c) => ({ ...c, amount: Number(c.amount) })),
+    charges: charges.map((c) => ({ ...c, amount: Number(c.amount), insurance_share: Number(c.insurance_share) })),
     receipts: receipts.map((r) => ({ ...r, total: Number(r.total) })),
     invoices: invoices.map((i) => ({ ...i, total: Number(i.total), vat: Number(i.vat) })),
-    totals: { charged: r2(charged), credited: r2(credited), paid: r2(paid), to_wallet: r2(toWallet), balance: r2(charged - credited - paid) },
+    totals: { charged: r2(charged), insurance: r2(insurance), credited: r2(credited), paid: r2(paid), to_wallet: r2(toWallet), balance: r2(charged - insurance - credited - paid) },
   };
 }
 

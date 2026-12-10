@@ -91,7 +91,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
-| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | In progress: e-invoicing and local payments done (§20) |
+| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | In progress: e-invoicing and local payments (§20), insurance (§21) done |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
@@ -337,3 +337,44 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   points like any payment. A link is paid once; it can be cancelled while open. In development the page's
   card form stands in for the gateway's hosted card fields, which a live deployment loads with the
   gateway's publishable key.
+
+## 21. Phase 4b: insurance (RCM-RAILS, RCM-ELIG, RCM-SCRUB, RCM-DENY, RCM-AIC; FRD 11.2–11.6)
+
+- **Payers and rules** (Insurance → Payers, owner). Each payer has a rail (`nphies` in KSA,
+  `eclaimlink`/`shafafiya` in the UAE, `uhia`/`tpa` in Egypt, `manual` anywhere) and rules kept as JSON:
+  coverage % by procedure category (with a default), co-pay %, annual limit, codes or categories that
+  need an X-ray, a narrative or a pre-authorisation, a pre-authorisation amount, exclusions, waiting
+  periods and frequency limits. The policy document's text is kept for the coordinator. The rules are
+  pure functions in `domain/insurance.ts` (`estimateShare`, `scrubClaim`), so they are tested without a
+  database.
+- **Policies and eligibility** (FR-ELG-01). A patient's policies sit on the Insurance tab. "Check
+  eligibility" asks the payer through its rail; the worker also checks every patient booked in the next
+  two days, at most once a day, and links the answer to the visit. The answer (eligible, coverage,
+  co-pay, limit used and remaining) is stored on the policy and in `eligibility_checks`.
+- **What the patient will pay** (FR-ELG-02, FR-TPL-03). Each plan option shows the insurance share and
+  the patient share, with the reason when a line is not fully covered (excluded, waiting period, not
+  covered, co-pay, limit reached). The desk can send the estimate to the patient by WhatsApp or SMS.
+- **Claims and pre-authorisations** (FR-CLM-01..03). A claim is made from the patient's charges not yet
+  claimed; a pre-authorisation from planned procedures. On creation each line is priced by the rules,
+  radiographs of the tooth from the last six months (and panoramics) are attached, and the claim is
+  checked: policy not active, tooth missing or not FDI, X-ray or narrative required, pre-authorisation
+  required, frequency limit, duplicate, excluded. Each problem names its line and offers its fix (attach
+  X-ray, draft narrative, edit tooth, remove line). With RCM-SCRUB a claim with errors cannot be sent.
+  The narrative is drafted by the AI from the record and the claim, and the dentist edits and approves it.
+- **Rails** (`services/rails.ts`). NPHIES: a FHIR R4 message Bundle (`eligibility-request`,
+  `claim-request`, `priorauth-request`) with Claim, Coverage and Patient, and the ClaimResponse read back.
+  DHA eClaimLink and DoH Shafafiya: the Claim.Submission XML through the DHPO SOAP service, and the
+  remittance advice read back. Without the clinic's credentials (Insurance → Rail connections; secrets are
+  never sent back) a development rail answers from the payer's rules. Egypt's UHIA and TPAs, and manual
+  payers, are sent outside the system and their answer is entered by hand. The worker polls electronic
+  rails every minute for decisions and payments.
+- **Money**. When a claim is sent, each charge carries its insurance share; the payer's decision replaces
+  it with what was approved. The patient's balance is charges − insurance share − credit notes − payments,
+  so a denial moves the amount back to the patient. Payments from the payer are recorded against the
+  claim (by the rail or by hand) until the approved amount is paid.
+- **Denials and appeals** (FR-DEN-01..03, RCM-DENY). The queue lists rejected and partly approved claims,
+  oldest first, with the amount denied and a suggested fix from the denial reason. The AI drafts an appeal
+  letter from the record, the claim and the policy; the user edits and sends it and the claim goes back
+  to the payer. The report gives the denial rate by payer, reason or dentist for the last six months.
+- **Coordinator** (FR-AIC-01, RCM-AIC). Questions about a patient's policy are answered from the payer's
+  rules and policy document only, with the lines used.

@@ -4,7 +4,6 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { client, makeApp, signupClinic, uniq } from './helpers.js';
 import { withTenant } from '../src/db/tx.js';
 import { pool } from '../src/db/pool.js';
-import { devProvider } from '../src/services/outbox.js';
 import { ZATCA_FIRST_PIH, etaReceipt, etaSerialize, readTlv, splitLines, splitVat, vatRule } from '../src/domain/einvoice.js';
 import { processEinvoices, setAuthority, devAuthority, type Authority } from '../src/services/einvoice.js';
 
@@ -173,9 +172,9 @@ describe('ETA (Egypt) e-receipts and local payments (FR-EINV-02/04)', () => {
     const link = (await owner.post(`/v1/clinic/patients/${p.id}/payment-links`, { amount: 750, note: 'Crown deposit', send: 'whatsapp' })).body;
     expect(link).toMatchObject({ amount: 750, status: 'open' });
     const token = link.url.split('/pay/')[1];
-    const { processOutbox } = await import('../src/services/outbox.js');
-    await processOutbox();
-    expect(devProvider.sent.some((m) => m.to === '+201012345678' && m.channel === 'whatsapp' && m.text.includes(`/pay/${token}`))).toBe(true);
+    // Test files run in parallel and any of them may send the queue, so look at the queued message itself.
+    const queued = await withTenant(p.tenant_id, async (db) => (await db.query(`SELECT channel, payload FROM outbox WHERE template = 'payment_link' AND recipient = '+201012345678'`)).rows);
+    expect(queued).toMatchObject([{ channel: 'whatsapp', payload: { token, amount: '750 EGP' } }]);
 
     const pub = client(app);
     expect((await pub.get(`/v1/public/pay/${token}`)).body).toMatchObject({ amount: 750, status: 'open', first_name: 'Sara', note: 'Crown deposit' });

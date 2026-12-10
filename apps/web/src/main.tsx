@@ -19,6 +19,7 @@ import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
+import { InsurancePage } from './pages/Insurance';
 import { BookingPage, ConsentSignPage, LetterPage, PayPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { PrintPage } from './pages/Print';
 import { InvoicePrintPage } from './pages/InvoicePrint';
@@ -60,6 +61,7 @@ function Routed() {
         <Route path="/patients/:id" element={<PatientFilePage />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/insurance" element={<InsurancePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/team" element={<UsersPage />} />

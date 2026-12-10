@@ -11,7 +11,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Balance per patient: charges − credit notes − payments. */
 export const BALANCES = `
   SELECT p.id AS patient_id,
-         coalesce((SELECT sum(amount) FROM charges c WHERE c.patient_id = p.id), 0)
+         coalesce((SELECT sum(amount - insurance_share) FROM charges c WHERE c.patient_id = p.id), 0)
        - coalesce((SELECT sum(total) FROM invoices i WHERE i.patient_id = p.id AND i.kind = 'credit_note'), 0)
        - coalesce((SELECT sum(total) FROM receipts r WHERE r.patient_id = p.id), 0)
        + coalesce((SELECT sum(amount) FROM wallet_movements w WHERE w.patient_id = p.id AND w.kind = 'overpayment' AND w.status = 'posted'), 0) AS balance

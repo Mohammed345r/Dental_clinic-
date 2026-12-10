@@ -89,6 +89,7 @@ export function PlansTab({ patient }: { patient: Patient }) {
                 );
               })}
             </div>
+            {can('RCM-ELIG') && p.status !== 'cancelled' && <PlanInsurance planId={p.id} accepted={p.accepted_option_id} />}
           </section>
         );
       })}
@@ -217,5 +218,43 @@ function AcceptDialog({ plan, patient, onClose, onSaved }: { plan: Plan; patient
         </div>
       </form>
     </Dialog>
+  );
+}
+
+interface Estimate {
+  policy: { id: string; payer_name: string; member_no: string; used: number; annual_limit: number | null; eligibility: { eligible: boolean } | null } | null;
+  options: { id: string; label: string; insurance: number; patient: number; limit_left: number | null; items: { id: string; insurance: number; patient: number; covered_pct: number; reason: string | null }[] }[];
+}
+
+/** FR-ELG-02, FR-TPL-03: what insurance pays and what the patient pays for each option; sent to the patient on request. */
+function PlanInsurance({ planId, accepted }: { planId: string; accepted: string | null }) {
+  const { t, money, fail, toast, readOnly } = useApp();
+  const [e, setE] = useState<Estimate | null>(null);
+  useEffect(() => { api<Estimate>(`/clinic/plans/${planId}/insurance`).then(setE).catch(() => undefined); }, [planId]);
+  if (!e) return null;
+  if (!e.policy) return <div className="muted small">{t('pe_none')}</div>;
+  const reasons = (o: Estimate['options'][number]) => [...new Set(o.items.map((i) => i.reason).filter(Boolean))] as string[];
+  return (
+    <div className="domain stack" style={{ gap: 8 }}>
+      <div className="row"><h3 className="grow">{t('pe_title')}</h3>
+        <span className="muted small">{e.policy.payer_name} · <bdi className="num">{e.policy.member_no}</bdi></span>
+        {e.policy.eligibility && <span className={`chip ${e.policy.eligibility.eligible ? 'chip-mint' : 'chip-danger'}`}>{t(e.policy.eligibility.eligible ? 'el_eligible' : 'el_notEligible')}</span>}
+        {!readOnly && <button className="btn btn-sm btn-outline" onClick={async () => {
+          try { await api(`/clinic/plans/${planId}/insurance/send`, { method: 'POST', body: {} }); toast(t('saved')); } catch (err) { fail(err); }
+        }}><Icon name="messages" size="sm" />{t('pe_send')}</button>}
+      </div>
+      <table className="tbl">
+        <thead><tr><th>{t('option')}</th><th className="end">{t('ins_share')}</th><th className="end">{t('ins_patientShare')}</th><th /></tr></thead>
+        <tbody>{e.options.filter((o) => !accepted || o.id === accepted).map((o) => (
+          <tr key={o.id}>
+            <td>{o.label}</td>
+            <td className="end num">{money(o.insurance)}</td>
+            <td className="end num"><b>{money(o.patient)}</b></td>
+            <td className="end small">{reasons(o).map((r) => <span key={r} className="chip chip-warning" style={{ marginInlineStart: 4 }}>{t(`pr_${r}` as Key)}</span>)}
+              {o.limit_left !== null && <span className="muted"> · {t('pe_limitLeft')} <span className="num">{money(o.limit_left)}</span></span>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
   );
 }

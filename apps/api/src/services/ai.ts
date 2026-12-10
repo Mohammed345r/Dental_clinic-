@@ -53,10 +53,13 @@ export interface AiProvider {
   draftNote(i: { transcript: string; context: string; locale: 'ar' | 'en' }): Promise<{ note: NoteDraft } & Usage>;
   /** FR-REFL-01. */
   draftReferral(i: { context: string; reason: string; to: string; images: string[]; locale: 'ar' | 'en'; author: string }): Promise<{ body: string } & Usage>;
+  /** FR-CLM-02 narratives, FR-DEN-02 appeal letters, FR-AIC-01 policy questions. */
+  insuranceText(i: { task: InsuranceTask; context: string; question?: string; locale: 'ar' | 'en' }): Promise<{ text: string; sources: string[] } & Usage>;
   /** FR-MED-04/08: a lab result, report or prescription the patient uploaded, read into proposed entries. */
   readHealthDocument(i: { body: Buffer; type: string; name: string; locale: 'ar' | 'en' }): Promise<HealthRead & Usage>;
 }
 
+export type InsuranceTask = 'narrative' | 'appeal' | 'question';
 export const HEALTH_KINDS = ['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination'] as const;
 export interface HealthProposal {
   kind: typeof HEALTH_KINDS[number]; label: string; term: string; detail: string;
@@ -125,6 +128,14 @@ const NoteSchema = z.object({
   next_visit: z.string(),
 });
 const LetterSchema = z.object({ body: z.string() });
+const InsuranceSchema = z.object({ text: z.string(), sources: z.array(z.string()) });
+const INSURANCE_SYSTEM: Record<InsuranceTask, string> = {
+  narrative: `You write the clinical narrative a dental insurance claim needs: why each procedure was necessary, from the record given. A dentist approves it before it is sent to the payer.
+Use only facts in the record (findings, radiographs, chart, history); never invent a finding or a measurement. Two to five sentences per procedure, clinical and plain, with tooth numbers in FDI. No greeting or signature. sources: the record lines you relied on.`,
+  appeal: `You draft an appeal letter to a dental insurer that denied (or partly paid) a claim. The clinic edits and submits it.
+State the claim, the denial reason quoted, and why the procedure was covered and necessary, using only the record and the policy text given. Address the reason directly; ask for re-review of the named items. Polite, short (under 250 words), with a subject line first. sources: the record or policy lines you relied on.`,
+  question: `You answer a dental clinic's staff about a patient's insurance policy: limits, exclusions, waiting periods, co-pay, pre-authorisation. Answer only from the policy text and the payer rules given; if they do not say, answer that the policy does not say and suggest asking the payer. One short paragraph. sources: quote the policy lines you used (verbatim, short).`,
+};
 
 const NOTE_SYSTEM = `You write the dentist's clinical note from the recorded conversation of a dental visit. The dentist reviews and edits it and signs it; nothing is saved before that.
 
@@ -165,6 +176,11 @@ export function claudeProvider(client = new Anthropic()): AiProvider {
       const r = await structured(LetterSchema, LETTER_SYSTEM,
         `<record>\n${i.context}\n</record>\n\nTo: ${i.to}\nReason for referral: ${i.reason}\nAttached radiographs: ${i.images.length ? i.images.join('; ') : 'none'}\nReferring dentist: ${i.author}\n\nWrite the letter in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 6000);
       return { body: r.out.body, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+    },
+    async insuranceText(i) {
+      const r = await structured(InsuranceSchema, INSURANCE_SYSTEM[i.task],
+        `${i.context}${i.question ? `\n\n<question>\n${i.question}\n</question>` : ''}\n\nWrite in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 4000);
+      return { ...r.out, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
     },
     async readHealthDocument(i) {
       const isPdf = i.type === 'application/pdf';
@@ -253,6 +269,22 @@ export const fakeProvider: AiProvider = {
       ? `الزميل العزيز ${i.to}،\n\nأحيل إليك المريض للسبب التالي: ${i.reason}.\n\nملخص الملف:\n${facts}\n\n${i.images.length ? `مرفق: ${i.images.join('، ')}.\n\n` : ''}شاكر تعاونك،\n${i.author}`
       : `Dear ${i.to},\n\nI am referring this patient for: ${i.reason}.\n\nSummary of the record:\n${facts}\n\n${i.images.length ? `Attached: ${i.images.join('; ')}.\n\n` : ''}With thanks,\n${i.author}`;
     return { body, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
+  },
+  async insuranceText(i) {
+    const ar = i.locale === 'ar';
+    const lines = i.context.split('\n').filter((l) => l.trim());
+    if (i.task === 'question') {
+      // The fake finds the policy line that shares the most words with the question.
+      const words = (i.question ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+      const best = lines.map((l) => ({ l, n: words.filter((w) => l.toLowerCase().includes(w)).length })).sort((a, b) => b.n - a.n)[0];
+      return best?.n ? { text: best.l.trim(), sources: [best.l.trim()], model: 'fake-writer', inputTokens: 0, outputTokens: 0 }
+        : { text: ar ? 'الوثيقة مش بتقول. اسأل شركة التأمين.' : 'The policy does not say. Ask the payer.', sources: [], model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
+    }
+    const facts = lines.filter((l) => /^(Procedure|Radiographic|Chart|Denial|Claim)/.test(l));
+    const text = i.task === 'narrative'
+      ? (ar ? `المريض احتاج الإجراءات التالية بناءً على الفحص والأشعة:\n${facts.join('\n')}` : `The patient needed the following, based on examination and radiographs:\n${facts.join('\n')}`)
+      : (ar ? `الموضوع: طلب إعادة مراجعة المطالبة\n\nنرجو إعادة مراجعة المطالبة للأسباب التالية:\n${facts.join('\n')}` : `Subject: Request for re-review of the claim\n\nPlease re-review the claim for the following reasons:\n${facts.join('\n')}`);
+    return { text, sources: facts, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
   },
   async readHealthDocument(i) {
     // The fake "reads" a lab sheet whose name says what it is: enough to exercise confirm and alerts.

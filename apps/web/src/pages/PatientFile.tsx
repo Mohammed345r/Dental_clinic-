@@ -9,6 +9,7 @@ import { MedicalTab } from './patient/Medical';
 import { ChartTab } from './patient/Chart';
 import { PlansTab } from './patient/Plans';
 import { BillingTab } from './patient/Billing';
+import { InsuranceTab } from './patient/Insurance';
 import { RxTab } from './patient/Rx';
 import { ImagingTab } from './patient/Imaging';
 import { PerioTab } from './patient/Perio';
@@ -30,6 +31,7 @@ const TABS = [
   { key: 'imaging', module: 'IMG-CLOUD' },
   { key: 'plans', module: 'TPL-PLAN' },
   { key: 'billing', module: 'RCM-BILL' },
+  { key: 'insurance', module: 'RCM-RAILS' },
   { key: 'rx', module: 'CLN-RX' },
   { key: 'referrals', module: 'CLN-REF' },
 ] as const;
@@ -102,6 +104,7 @@ export function PatientFilePage() {
       {tab === 'imaging' && <ImagingTab patient={p} />}
       {tab === 'plans' && <PlansTab patient={p} />}
       {tab === 'billing' && <BillingTab patient={p} />}
+      {tab === 'insurance' && <InsuranceTab patient={p} />}
       {tab === 'rx' && <RxTab patient={p} onChange={loadAlerts} />}
       {tab === 'notes' && <NotesTab patient={p} />}
       {tab === 'perio' && <PerioTab patient={p} />}
