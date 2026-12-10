@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { withPlatform, withPublic } from '../db/tx.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { HttpError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { signToken } from '../lib/tokens.js';
 import { packageView } from '../services/packages.js';
 import { provisionTenant } from '../services/provisioning.js';
@@ -78,7 +78,10 @@ export async function publicRoutes(app: FastifyInstance) {
         if (!price) throw badRequest('no_price', `No ${b.cycle} price in ${b.currency}`);
         const charge = await paymentProviderFor(b.country).charge({
           amount: price.amount, /* one price per clinic; extra branches are add-ons */ currency: b.currency, token: b.paymentToken, description: `${pkg.name_en} (${b.cycle})`,
+          reference: `signup-${b.email.toLowerCase()}-${new Date().toISOString().slice(0, 13)}`, customer: { name: b.ownerName, email: b.email, mobile: b.mobile },
         });
+        // 3-D Secure: the card holder confirms on the bank's page, then signs up again with the same card.
+        if (!charge.ok && charge.action_url) throw new HttpError(402, 'payment_action_required', 'The bank asks the card holder to confirm', { action_url: charge.action_url });
         if (!charge.ok) throw badRequest('payment_failed', charge.message ?? 'Payment failed');
         // TODO(FR-WEB-04): tax invoice; ZATCA-compliant for KSA tenants.
       }

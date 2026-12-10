@@ -17,6 +17,7 @@ import { firstPerTime, freeSlots, type Slot } from '../domain/slots.js';
 import { hhmmToMinutes, wallClock, zonedToUtc } from '../domain/time.js';
 import { tenantEntitlements } from '../services/access.js';
 import { scheduleVisitMessages, visitNotice } from '../services/outbox.js';
+import { metaSignatureOk, parseWhatsappWebhook } from '../services/messaging.js';
 import { createPatient, linkPatientToBranch } from '../services/patients.js';
 import { changeStatus } from './schedule.js';
 import { randomBytes } from 'node:crypto';
@@ -83,30 +84,75 @@ export async function replyRoutes(app: FastifyInstance) {
   });
 }
 
+/** A patient's reply, matched to the most recent visit message sent to that number for a visit still ahead. */
+export async function handleInbound(rawFrom: string, text: string) {
+  const from = rawFrom.startsWith('+') ? rawFrom : `+${rawFrom}`;
+  return withPlatform(async (db) => {
+    const v = (await db.query(`
+      ${VISIT}
+       WHERE a.id = (SELECT o.appointment_id FROM outbox o JOIN appointments x ON x.id = o.appointment_id
+                      WHERE o.recipient IN ($1, $2) AND o.status = 'sent' AND o.template IN ('appt_confirmation', 'appt_reminder')
+                        AND x.status IN ('booked', 'confirmed') AND lower(x.during) > now()
+                      ORDER BY o.sent_at DESC LIMIT 1)
+       FOR UPDATE OF a`, [from, rawFrom])).rows[0];
+    if (!v) return { matched: false };
+    const action = parseReply(text);
+    // TODO(LOY-INBOX 16.1): put replies we do not understand in the clinic's inbox.
+    if (!action) {
+      await audit(db, { tenantId: v.tenant_id, actorKind: 'patient', actorId: null, action: 'message.reply_unread', entity: 'appointment', entityId: v.id, after: { text: text.slice(0, 500) } });
+      return { matched: true, understood: false };
+    }
+    await applyReply(db, v, action, 'reply');
+    return { matched: true, understood: true, action };
+  });
+}
+
+/** Delivery receipts from the gateway: delivered, read or failed. */
+async function applyStatuses(statuses: { ref: string; status: string; error?: string }[]) {
+  if (!statuses.length) return;
+  await withPlatform(async (db) => {
+    for (const s of statuses) {
+      if (s.status === 'failed') {
+        await db.query(`UPDATE outbox SET status = 'failed', last_error = $2 WHERE provider_ref = $1`, [s.ref, (s.error ?? 'failed at the gateway').slice(0, 300)]);
+      } else if (s.status === 'delivered' || s.status === 'read') {
+        await db.query(`UPDATE outbox SET delivery = CASE WHEN delivery = 'read' THEN 'read' ELSE $2 END, delivered_at = coalesce(delivered_at, now())
+                         WHERE provider_ref = $1`, [s.ref, s.status]);
+      }
+    }
+  });
+}
+
 export async function hookRoutes(app: FastifyInstance) {
-  // Inbound WhatsApp/SMS from the gateway: { channel, from, text }. The reply is matched to the
-  // most recent visit message sent to that number for a visit still ahead.
+  // Generic inbound from an SMS gateway: { channel, from, text } with the shared secret.
   app.post('/inbound-message', async (req) => {
     if (!secretOk(req.headers['x-hook-secret'])) throw unauthorized('Bad hook secret');
     const b = z.object({ channel: z.enum(['whatsapp', 'sms']), from: z.string().min(6).max(20), text: z.string().max(2000) }).parse(req.body);
-    const from = b.from.startsWith('+') ? b.from : `+${b.from}`;
-    return withPlatform(async (db) => {
-      const v = (await db.query(`
-        ${VISIT}
-         WHERE a.id = (SELECT o.appointment_id FROM outbox o JOIN appointments x ON x.id = o.appointment_id
-                        WHERE o.recipient IN ($1, $2) AND o.status = 'sent' AND o.template IN ('appt_confirmation', 'appt_reminder')
-                          AND x.status IN ('booked', 'confirmed') AND lower(x.during) > now()
-                        ORDER BY o.sent_at DESC LIMIT 1)
-         FOR UPDATE OF a`, [from, b.from])).rows[0];
-      if (!v) return { matched: false };
-      const action = parseReply(b.text);
-      // TODO(LOY-INBOX 16.1): put replies we do not understand in the clinic's inbox.
-      if (!action) {
-        await audit(db, { tenantId: v.tenant_id, actorKind: 'patient', actorId: null, action: 'message.reply_unread', entity: 'appointment', entityId: v.id, after: { text: b.text.slice(0, 500) } });
-        return { matched: true, understood: false };
+    return handleInbound(b.from, b.text);
+  });
+
+  // WhatsApp Cloud API webhook. Meta checks the URL once with a GET, then POSTs signed events.
+  app.get('/whatsapp', async (req, reply) => {
+    const q = req.query as Record<string, string>;
+    if (q['hub.mode'] === 'subscribe' && config.whatsappVerifyToken && q['hub.verify_token'] === config.whatsappVerifyToken) {
+      return reply.type('text/plain').send(q['hub.challenge'] ?? '');
+    }
+    throw forbidden('bad_verify_token', 'Wrong verify token');
+  });
+  await app.register(async (sub) => {
+    // The signature covers the exact bytes, so this route keeps the raw body.
+    sub.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+      (req as unknown as { raw_body: Buffer }).raw_body = body as Buffer;
+      try { done(null, JSON.parse((body as Buffer).toString('utf8') || '{}')); } catch (e) { done(e as Error, undefined); }
+    });
+    sub.post('/whatsapp', async (req) => {
+      const raw = (req as unknown as { raw_body: Buffer }).raw_body;
+      if (!config.whatsappAppSecret || !metaSignatureOk(raw, req.headers['x-hub-signature-256'] as string | undefined, config.whatsappAppSecret)) {
+        throw unauthorized('Bad signature');
       }
-      await applyReply(db, v, action, 'reply');
-      return { matched: true, understood: true, action };
+      const { texts, statuses } = parseWhatsappWebhook(req.body);
+      for (const m of texts) await handleInbound(m.from, m.text);
+      await applyStatuses(statuses);
+      return { ok: true, replies: texts.length, statuses: statuses.length };
     });
   });
 }

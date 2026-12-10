@@ -9,6 +9,9 @@ export const config = {
   publicWebUrl: (process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
   /** Shared secret the WhatsApp/SMS gateway sends with inbound replies (header x-hook-secret). */
   inboundHookSecret: process.env.INBOUND_HOOK_SECRET ?? 'dev-inbound-secret',
+  /** WhatsApp Cloud API webhook: the token Meta echoes when the URL is registered, and the app secret that signs events. */
+  whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN ?? '',
+  whatsappAppSecret: process.env.WHATSAPP_APP_SECRET ?? '',
   /** The outbox worker runs in the API process unless OUTBOX_WORKER=off (e.g. when a separate worker runs). */
   outboxWorker: process.env.OUTBOX_WORKER !== 'off',
   outboxIntervalMs: Number(process.env.OUTBOX_INTERVAL_MS ?? 15_000),

@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
-import { publicLimit } from './lib/rate-limit.js';
+import { publicLimit, rateLimit } from './lib/rate-limit.js';
 import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
@@ -39,7 +39,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
 
   // NFR: public and webhook endpoints are limited per address before any work is done.
   app.addHook('onRequest', async (req) => {
-    if (req.url.startsWith('/v1/public/') || req.url.startsWith('/v1/hooks/')) publicLimit(req.ip, req.method);
+    if (req.url.startsWith('/v1/public/')) publicLimit(req.ip, req.method);
+    else if (req.url.startsWith('/v1/hooks/')) rateLimit(`hooks:${req.ip}`, 1200, 60_000); // gateways send receipts in bursts
   });
 
   app.get('/health', async () => ({ ok: true }));
