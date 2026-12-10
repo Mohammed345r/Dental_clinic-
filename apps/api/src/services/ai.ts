@@ -28,6 +28,24 @@ export interface NoteDraft {
 }
 interface Usage { model: string; inputTokens: number; outputTokens: number }
 
+const HealthSchema = z.object({
+  summary: z.string(),
+  entries: z.array(z.object({
+    kind: z.enum(['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination']),
+    label: z.string(), term: z.string(), detail: z.string(), value: z.string(), unit: z.string(), reference_range: z.string(),
+    date: z.string(), severity: z.enum(['low', 'moderate', 'high']).nullable(), dental_alert: z.string(),
+  })),
+});
+const HEALTH_SYSTEM = `You read a medical document a patient uploaded to their dental clinic app: a lab report, a radiology report, a discharge summary, a prescription from another doctor, or a vaccination card. Propose structured entries for the patient's medical file. The patient confirms each one before it is saved, and the dental team sees them marked as patient-reported.
+
+Only extract what the document states; never infer a diagnosis that is not written. If the document is unreadable or not medical, return no entries and say so in summary.
+- kind: lab (one entry per test), medication, allergy, condition (diagnoses, chronic problems), radiology, surgery, report, vaccination.
+- label: as written, in the document's language. term: a short normalised English key in lower case: the generic drug name ("warfarin", "alendronate"), the test ("hba1c", "inr", "platelets"), the allergen ("penicillin"), the condition ("diabetes", "hypertension", "pregnancy").
+- value, unit, reference_range: for lab results, as printed; otherwise "". date: YYYY-MM-DD when printed, else "".
+- severity: high for results far outside range or allergies with anaphylaxis; moderate for out-of-range; low or null otherwise.
+- dental_alert: one sentence when the entry changes dental care (anticoagulants or antiplatelets and bleeding, bisphosphonates and osteonecrosis, HbA1c above 7 % and healing, low platelets, a new drug allergy, pregnancy, immunosuppression); otherwise "".
+- summary: one or two sentences for the patient, in the requested language.`;
+
 export interface AiProvider {
   name: string;
   readRadiograph(img: { body: Buffer; width: number; height: number; kind: string; teeth: number[]; locale: 'ar' | 'en' }): Promise<RadiographRead>;
@@ -35,7 +53,18 @@ export interface AiProvider {
   draftNote(i: { transcript: string; context: string; locale: 'ar' | 'en' }): Promise<{ note: NoteDraft } & Usage>;
   /** FR-REFL-01. */
   draftReferral(i: { context: string; reason: string; to: string; images: string[]; locale: 'ar' | 'en'; author: string }): Promise<{ body: string } & Usage>;
+  /** FR-MED-04/08: a lab result, report or prescription the patient uploaded, read into proposed entries. */
+  readHealthDocument(i: { body: Buffer; type: string; name: string; locale: 'ar' | 'en' }): Promise<HealthRead & Usage>;
 }
+
+export const HEALTH_KINDS = ['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination'] as const;
+export interface HealthProposal {
+  kind: typeof HEALTH_KINDS[number]; label: string; term: string; detail: string;
+  value: string; unit: string; reference_range: string; date: string; severity: 'low' | 'moderate' | 'high' | null;
+  /** Why it matters for dental care (FR-MED-08), or "" when it does not. */
+  dental_alert: string;
+}
+export interface HealthRead { entries: HealthProposal[]; summary: string }
 
 export class AiUnavailable extends Error {}
 
@@ -137,6 +166,25 @@ export function claudeProvider(client = new Anthropic()): AiProvider {
         `<record>\n${i.context}\n</record>\n\nTo: ${i.to}\nReason for referral: ${i.reason}\nAttached radiographs: ${i.images.length ? i.images.join('; ') : 'none'}\nReferring dentist: ${i.author}\n\nWrite the letter in ${i.locale === 'ar' ? 'Arabic' : 'English'}.`, 6000);
       return { body: r.out.body, model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
     },
+    async readHealthDocument(i) {
+      const isPdf = i.type === 'application/pdf';
+      const media = isPdf ? null : await sharp(i.body).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      const res = await client.beta.messages.parse({
+        model: MODEL, max_tokens: 8000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'medium', format: betaZodOutputFormat(HealthSchema) },
+        system: HEALTH_SYSTEM,
+        messages: [{ role: 'user', content: [
+          isPdf
+            ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: i.body.toString('base64') } }
+            : { type: 'image', source: { type: 'base64', media_type: 'image/png', data: media!.toString('base64') } },
+          { type: 'text', text: `File name: ${i.name}. Write labels as printed and the summary in ${i.locale === 'ar' ? 'Arabic' : 'English'}.` },
+        ] }],
+      });
+      if (res.stop_reason === 'refusal') throw new Error(`model declined (${res.stop_details?.category ?? 'no category'})`);
+      if (res.stop_reason === 'max_tokens' || !res.parsed_output) throw new Error(`no usable answer (${res.stop_reason})`);
+      return { ...res.parsed_output, model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+    },
     async readRadiograph(img) {
       const [w, h] = modelSize(img.width, img.height);
       const png = await sharp(img.body).resize(w, h, { fit: 'fill' }).png().toBuffer();
@@ -206,6 +254,23 @@ export const fakeProvider: AiProvider = {
       : `Dear ${i.to},\n\nI am referring this patient for: ${i.reason}.\n\nSummary of the record:\n${facts}\n\n${i.images.length ? `Attached: ${i.images.join('; ')}.\n\n` : ''}With thanks,\n${i.author}`;
     return { body, model: 'fake-writer', inputTokens: 0, outputTokens: 0 };
   },
+  async readHealthDocument(i) {
+    // The fake "reads" a lab sheet whose name says what it is: enough to exercise confirm and alerts.
+    const ar = i.locale === 'ar';
+    const n = i.name.toLowerCase();
+    const entries: HealthProposal[] = [];
+    if (/lab|hba1c|تحليل/.test(n)) {
+      entries.push({ kind: 'lab', label: 'HbA1c', term: 'hba1c', detail: '', value: '8.1', unit: '%', reference_range: '4.0-5.6', date: '2026-11-20', severity: 'moderate',
+        dental_alert: ar ? 'السكر التراكمي عالي: التئام أبطأ وخطر عدوى بعد الجراحة.' : 'HbA1c above target: slower healing and higher infection risk after surgery.' });
+      entries.push({ kind: 'lab', label: 'Platelets', term: 'platelets', detail: '', value: '250', unit: '10^3/uL', reference_range: '150-400', date: '2026-11-20', severity: null, dental_alert: '' });
+    }
+    if (/rx|warfarin|روشتة/.test(n)) {
+      entries.push({ kind: 'medication', label: 'Warfarin 5 mg', term: 'warfarin', detail: ar ? 'قرص يوميًا' : 'One tablet daily', value: '', unit: '', reference_range: '', date: '', severity: 'high',
+        dental_alert: ar ? 'مسيّل للدم: اطلب INR قبل أي خلع أو جراحة.' : 'Anticoagulant: check INR before extractions or surgery.' });
+    }
+    return { entries, summary: entries.length ? (ar ? `لقينا ${entries.length} بند في الملف. راجعهم قبل الحفظ.` : `Found ${entries.length} items. Check them before saving.`) : (ar ? 'مقدرناش نقرا بيانات طبية من الملف ده.' : 'No medical data could be read from this file.'),
+      model: 'fake-reader', inputTokens: 0, outputTokens: 0 };
+  },
   async readRadiograph(img) {
     const t = img.teeth.length ? String(img.teeth[0]) : '16';
     const W = img.width, H = img.height;
@@ -235,7 +300,7 @@ export async function exposureCheck(body: Buffer): Promise<QualityIssue[]> {
   return [];
 }
 
-export async function logUsage(db: Db, u: { tenantId: string; feature: string; model: string; inputTokens?: number; outputTokens?: number; units?: number; entityId?: string }) {
+export async function logUsage(db: Db, u: { tenantId: string | null; feature: string; model: string; inputTokens?: number; outputTokens?: number; units?: number; entityId?: string }) {
   await db.query('INSERT INTO ai_usage (tenant_id, feature, model, input_tokens, output_tokens, units, entity_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
     [u.tenantId, u.feature, u.model, u.inputTokens ?? 0, u.outputTokens ?? 0, u.units ?? 0, u.entityId ?? null]);
 }

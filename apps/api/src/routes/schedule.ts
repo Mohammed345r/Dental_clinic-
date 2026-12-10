@@ -6,6 +6,7 @@ import { clinic, type ClinicCtx } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { linkPatientToBranch, visiblePatient } from '../services/patients.js';
+import { afterVisit } from '../services/loyalty.js';
 import { afterVisitMessages, cancelVisitMessages, scheduleVisitMessages, visitNotice } from '../services/outbox.js';
 
 const M = 'OPS-SCHED';
@@ -230,6 +231,7 @@ export async function changeStatus(
   if (status === 'cancelled' || status === 'no_show') await cancelVisitMessages(db, before.id);
   if (who.reminders && status === 'cancelled' && via === 'clinic') await visitNotice(db, before.id, 'appt_cancelled');
   if (who.reminders && status === 'completed') await afterVisitMessages(db, before.id);
+  if (status === 'completed') await afterVisit(db, who.tenantId, before.id, who.actorKind === 'user' ? who.actorId : null); // FR-FAM-03
   await audit(db, { tenantId: who.tenantId, actorKind: who.actorKind, actorId: who.actorId, action: `appointment.${status}`, entity: 'appointment', entityId: before.id,
     before: { status: before.status }, after: { status, via }, reason });
 }

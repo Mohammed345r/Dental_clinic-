@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { devProvider, setProvider, startOutboxWorker } from './services/outbox.js';
 import { gatewayProvider, gatewaysConfigured } from './services/messaging.js';
+import { expirePoints } from './services/loyalty.js';
 
 // Real gateways for every channel whose keys are set; the rest print (development).
 setProvider(gatewayProvider(devProvider));
@@ -16,7 +17,7 @@ if (config.outboxWorker) {
   const { withPlatform } = await import('./db/tx.js');
   const { runLifecycle } = await import('./services/lifecycle.js');
   const { purgeScribeAudio } = await import('./routes/scribe.js');
-  const tick = () => withPlatform(async (db) => ({ ...(await runLifecycle(db, new Date())), audio_purged: await purgeScribeAudio(db, new Date()), idem_purged: (await db.query("DELETE FROM idempotency_keys WHERE created_at < now() - interval '7 days'")).rowCount }))
+  const tick = () => withPlatform(async (db) => ({ ...(await runLifecycle(db, new Date())), audio_purged: await purgeScribeAudio(db, new Date()), points_expired: await expirePoints(db, new Date()), idem_purged: (await db.query("DELETE FROM idempotency_keys WHERE created_at < now() - interval '7 days'")).rowCount }))
     .then((r) => { if (r.changed || r.reminded || r.audio_purged) app.log.info(r, 'lifecycle'); })
     .catch((e) => app.log.error(e, 'lifecycle'));
   setTimeout(tick, 10_000).unref();

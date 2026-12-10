@@ -31,7 +31,7 @@ async function runChecks(db: Db, patientId: string, d: Drug, prescriptionId: str
   return checkDrug(d, file, { ageYears: ageYears(p.birth_date) }, onRx);
 }
 
-async function rxView(db: Db, id: string) {
+export async function rxView(db: Db, id: string) {
   const rx = (await db.query(
     `SELECT r.*, u.name AS dentist_name FROM prescriptions r JOIN users u ON u.id = r.dentist_id WHERE r.id = $1`, [id])).rows[0];
   if (!rx) throw notFound('Prescription not found');

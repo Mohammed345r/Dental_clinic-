@@ -98,6 +98,37 @@ async function completeProcedure(db: Db, ctx: ClinicCtx, patientId: string, x: {
   return charge;
 }
 
+export const acceptBody = z.object({
+  option_id: z.string().uuid(), signer_name: z.string().min(2).max(120),
+  signature: z.string().min(20).max(200_000), device: z.string().max(200).optional(),
+});
+
+/** FR-PLAN: one option accepted and signed, at the clinic or by the patient in the app. */
+export async function acceptPlan(db: Db, who: { tenantId: string; actorKind: 'user' | 'patient'; actorId: string }, planId: string,
+  b: z.infer<typeof acceptBody>, channel: 'clinic' | 'app') {
+  const p = await planView(db, planId);
+  if (!['draft', 'presented'].includes(p.status)) throw conflict('invalid_transition', 'This plan is not open for acceptance');
+  const opt = p.options.find((o: { id: string }) => o.id === b.option_id) as any;
+  if (!opt) throw notFound('Option not found');
+  if (opt.pending_discounts) throw conflict('discount_pending', 'A discount on this option is waiting for approval');
+  await db.query(
+    `UPDATE treatment_plans SET status = 'accepted', accepted_option_id = $2, accepted_at = now(), acceptance = $3 WHERE id = $1`,
+    [planId, b.option_id, JSON.stringify({ signer_name: b.signer_name, signature: b.signature, device: b.device ?? null, channel, recorded_by: who.actorId })]);
+  await db.query(`UPDATE plan_items SET status = 'cancelled' WHERE option_id IN (SELECT id FROM plan_options WHERE plan_id = $1 AND id <> $2)`, [planId, b.option_id]);
+  // Accepted items appear on the chart as planned, linked to the plan (FR-ODO-03). Chart entries made from the
+  // patient's own acceptance are recorded under the plan's dentist, who planned them.
+  const chartCtx = { tenantId: who.tenantId, userId: who.actorKind === 'user' ? who.actorId : p.dentist_id } as ClinicCtx;
+  for (const it of opt.items) {
+    if (it.tooth && it.status === 'planned') {
+      const pr = await procedure(db, it.procedure_id);
+      if (pr.chart_condition) await writeChart(db, chartCtx, p.patient_id, { tooth: it.tooth, surfaces: it.surfaces, condition: pr.chart_condition, state: 'planned', procedure_id: pr.id, plan_item_id: it.id });
+    }
+  }
+  await audit(db, { tenantId: who.tenantId, actorKind: who.actorKind, actorId: who.actorId, action: 'plan.accept', entity: 'treatment_plan', entityId: planId,
+    after: { option_id: b.option_id, signer_name: b.signer_name, totals: opt.totals, channel } });
+  return planView(db, planId);
+}
+
 export async function planRoutes(app: FastifyInstance) {
   app.get('/procedures', clinic({}, async (db, ctx) => (await db.query(
     `SELECT pr.id, pr.code, pr.name_ar, pr.name_en, pr.category, pr.chart_condition, pr.per_surface, pr.default_minutes, pl.price
@@ -177,30 +208,10 @@ export async function planRoutes(app: FastifyInstance) {
   // FR-TPL-04: the patient accepts one option by e-signature; prices lock.
   app.post('/plans/:planId/accept', clinic({ module: 'TPL-PLAN' }, async (db, ctx, req) => {
     const { planId } = req.params as { planId: string };
-    const b = z.object({
-      option_id: z.string().uuid(), signer_name: z.string().min(2).max(120),
-      signature: z.string().min(20).max(200_000), device: z.string().max(200).optional(),
-    }).parse(req.body);
+    const b = acceptBody.parse(req.body);
     const p = await planView(db, planId);
     await visiblePatient(db, ctx, p.patient_id);
-    if (!['draft', 'presented'].includes(p.status)) throw conflict('invalid_transition', 'This plan is not open for acceptance');
-    const opt = p.options.find((o: { id: string }) => o.id === b.option_id) as any;
-    if (!opt) throw notFound('Option not found');
-    if (opt.pending_discounts) throw conflict('discount_pending', 'A discount on this option is waiting for approval');
-    await db.query(
-      `UPDATE treatment_plans SET status = 'accepted', accepted_option_id = $2, accepted_at = now(), acceptance = $3 WHERE id = $1`,
-      [planId, b.option_id, JSON.stringify({ signer_name: b.signer_name, signature: b.signature, device: b.device ?? null, channel: 'clinic', recorded_by: ctx.userId })]);
-    await db.query(`UPDATE plan_items SET status = 'cancelled' WHERE option_id IN (SELECT id FROM plan_options WHERE plan_id = $1 AND id <> $2)`, [planId, b.option_id]);
-    // Accepted items appear on the chart as planned, linked to the plan (FR-ODO-03).
-    for (const it of opt.items) {
-      if (it.tooth && it.status === 'planned') {
-        const pr = await procedure(db, it.procedure_id);
-        if (pr.chart_condition) await writeChart(db, ctx, p.patient_id, { tooth: it.tooth, surfaces: it.surfaces, condition: pr.chart_condition, state: 'planned', procedure_id: pr.id, plan_item_id: it.id });
-      }
-    }
-    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'plan.accept', entity: 'treatment_plan', entityId: planId,
-      after: { option_id: b.option_id, signer_name: b.signer_name, totals: opt.totals } });
-    return planView(db, planId);
+    return acceptPlan(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId }, planId, b, 'clinic');
   }));
 
   app.post('/plan-items/:itemId/complete', clinic({ module: 'CLN-ODO' }, async (db, ctx, req) => {

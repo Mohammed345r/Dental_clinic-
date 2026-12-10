@@ -20,14 +20,16 @@ const ALERT_TERMS: Record<string, string> = {
 
 export async function patientAlerts(db: Db, patientId: string) {
   const { rows } = await db.query(
-    `SELECT id, kind, term, label, severity, source, verified_by IS NOT NULL AS verified, recorded_at
-       FROM medical_items WHERE patient_id = $1 AND is_active AND (kind = 'allergy' OR term = ANY($2::text[]))
+    `SELECT id, kind, term, label, severity, source, verified_by IS NOT NULL AS verified, recorded_at, nullif(data->>'dental_alert', '') AS reason
+       FROM medical_items WHERE patient_id = $1 AND is_active
+        AND (kind = 'allergy' OR term = ANY($2::text[]) OR coalesce(data->>'dental_alert', '') <> '')
       ORDER BY kind, recorded_at`, [patientId, Object.keys(ALERT_TERMS)]);
-  return rows.map((r) => ({ ...r, alert: r.kind === 'allergy' ? 'allergy' : ALERT_TERMS[r.term] }));
+  // FR-MED-08: what the AI found in a file the patient uploaded raises an alert too, marked with its source (FR-MED-07).
+  return rows.map((r) => ({ ...r, alert: r.kind === 'allergy' ? 'allergy' : ALERT_TERMS[r.term] ?? 'reported' }));
 }
 
 const itemBody = z.object({
-  kind: z.enum(['condition', 'allergy', 'medication', 'lab', 'surgery', 'note']),
+  kind: z.enum(['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination', 'note']),
   term: z.string().min(2).max(60).regex(/^[a-z0-9_]+$/),
   label: z.string().min(1).max(200),
   detail: z.string().max(2000).optional(),
@@ -109,7 +111,7 @@ export async function patientFileRoutes(app: FastifyInstance) {
   app.post('/:id/medical/:itemId/verify', clinic({ module: 'PLT-HIS' }, async (db, ctx, req) => {
     const { id, itemId } = req.params as { id: string; itemId: string };
     await visiblePatient(db, ctx, id);
-    const r = await db.query('UPDATE medical_items SET verified_by = $3 WHERE id = $2 AND patient_id = $1 AND verified_by IS NULL RETURNING *', [id, itemId, ctx.userId]);
+    const r = await db.query('UPDATE medical_items SET verified_by = $3, verified_at = now() WHERE id = $2 AND patient_id = $1 AND verified_by IS NULL RETURNING *', [id, itemId, ctx.userId]);
     if (!r.rowCount) throw notFound('Entry not found or already verified');
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'medical.verify', entity: 'medical_item', entityId: itemId });
     return r.rows[0];

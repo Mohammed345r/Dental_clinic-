@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config.js';
 
-export interface TokenClaims { sid: string; sub: string; kind: 'tenant' | 'platform'; tid?: string }
+export interface TokenClaims { sid: string; sub: string; kind: 'tenant' | 'platform' | 'patient'; tid?: string }
 
 export async function signToken(c: TokenClaims): Promise<string> {
   return new SignJWT({ sid: c.sid, kind: c.kind, tid: c.tid })

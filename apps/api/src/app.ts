@@ -24,6 +24,8 @@ import { scribeRoutes } from './routes/scribe.js';
 import { publicLetterRoutes, referralRoutes } from './routes/referrals.js';
 import { adminDeviceRoutes, agentRoutes, bridgeRoutes } from './routes/bridge.js';
 import { scanRoutes } from './routes/scans.js';
+import { patientAppRoutes } from './routes/patient-app.js';
+import { appClinicRoutes } from './routes/app-clinic.js';
 import { bookingRoutes, engagementRoutes, hookRoutes, replyRoutes } from './routes/engagement.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
@@ -80,6 +82,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(scanRoutes, { prefix: '/v1/clinic' });
   await app.register(agentRoutes, { prefix: '/v1/bridge' });
   await app.register(adminDeviceRoutes, { prefix: '/v1/admin' });
+  await app.register(patientAppRoutes, { prefix: '/v1/patient' });
+  await app.register(appClinicRoutes, { prefix: '/v1/clinic' });
   await app.register(fileRoutes, { prefix: '/v1/files' });
   await app.register(dashboardRoutes, { prefix: '/v1/clinic' });
   await app.register(walletRoutes, { prefix: '/v1/clinic' });

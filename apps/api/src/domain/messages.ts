@@ -60,6 +60,10 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `${s(p.to)}، الدكتور ${s(p.dentist)} من ${s(p.clinic)} بعتلك خطاب إحالة لمريض. تقدر تقراه وتشوف الأشعة من هنا: ${s(p.link)}`,
     en: (p) => `${s(p.to)}, Dr ${s(p.dentist)} at ${s(p.clinic)} has sent you a referral letter. Read it and view the radiographs here: ${s(p.link)}`,
   },
+  app_invite: {
+    ar: (p) => `أهلًا ${s(p.name)}، ملفك في العيادة بقى متاح على تطبيق HOLOOL: مواعيدك، روشتاتك، حسابك ومحفظتك. افتح اللينك ده: ${s(p.link)}`,
+    en: (p) => `Hi ${s(p.name)}, your clinic file is now on the HOLOOL app: visits, prescriptions, account and wallet. Open this link: ${s(p.link)}`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

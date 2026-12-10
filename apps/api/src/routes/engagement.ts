@@ -18,26 +18,27 @@ import { hhmmToMinutes, wallClock, zonedToUtc } from '../domain/time.js';
 import { tenantEntitlements } from '../services/access.js';
 import { scheduleVisitMessages, visitNotice } from '../services/outbox.js';
 import { metaSignatureOk, parseWhatsappWebhook } from '../services/messaging.js';
+import { tagReferral } from '../services/loyalty.js';
 import { createPatient, linkPatientToBranch } from '../services/patients.js';
 import { changeStatus } from './schedule.js';
 import { randomBytes } from 'node:crypto';
 
 // ───────────────────────────── Replies (FR-REM-02)
 
-const VISIT = `
+export const VISIT = `
   SELECT a.id, a.tenant_id, a.status, lower(a.during) AS starts_at, upper(a.during) AS ends_at, a.reschedule_requested_at, a.confirmed_via,
          t.name AS clinic, b.name AS branch, b.timezone, u.name AS dentist, pr.name_ar AS procedure_ar, pr.name_en AS procedure_en, p.locale
     FROM appointments a JOIN tenants t ON t.id = a.tenant_id JOIN branches b ON b.id = a.branch_id JOIN users u ON u.id = a.dentist_id
     JOIN patients p ON p.id = a.patient_id LEFT JOIN procedures pr ON pr.id = a.procedure_id`;
 
-const publicVisit = (v: Record<string, unknown>) => ({
+export const publicVisit = (v: Record<string, unknown>) => ({
   clinic: v.clinic, branch: v.branch, timezone: v.timezone, dentist: v.dentist, starts_at: v.starts_at, ends_at: v.ends_at,
   procedure_ar: v.procedure_ar, procedure_en: v.procedure_en, status: v.status, locale: v.locale,
   reschedule_requested: !!v.reschedule_requested_at,
 });
 
 /** Applies a patient's answer. Repeating an answer is harmless. */
-async function applyReply(db: Db, v: { id: string; tenant_id: string; status: string; starts_at: Date }, action: ReplyAction, via: 'reply' | 'link') {
+export async function applyReply(db: Db, v: { id: string; tenant_id: string; status: string; starts_at: Date }, action: ReplyAction, via: 'reply' | 'link') {
   if (new Date(v.starts_at).getTime() < Date.now()) throw conflict('visit_passed', 'This visit has already started or passed');
   const who = { tenantId: v.tenant_id, actorKind: 'patient' as const, actorId: null, reminders: true };
   if (action === 'confirm') {
@@ -248,13 +249,13 @@ async function bookingTenant(slug: string) {
   return t;
 }
 
-async function bookableBranch(db: Db, branchId: string) {
+export async function bookableBranch(db: Db, branchId: string) {
   const b = (await db.query('SELECT id, name, city, timezone, chairs, online_booking FROM branches WHERE id = $1 AND is_active', [branchId])).rows[0];
   if (!b || !b.online_booking.enabled) throw notFound('Online booking is not open in this branch');
   return b;
 }
 
-async function bookableDentists(db: Db, branchId: string) {
+export async function bookableDentists(db: Db, branchId: string) {
   return (await db.query(
     `SELECT u.id, u.name, dp.specialty, dp.working_hours -> $2 AS hours
        FROM user_branch_roles ubr JOIN users u ON u.id = ubr.user_id JOIN dentist_profiles dp ON dp.user_id = u.id
@@ -262,7 +263,7 @@ async function bookableDentists(db: Db, branchId: string) {
       ORDER BY u.name`, [branchId, String(branchId)])).rows as { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] }[];
 }
 
-async function slotsFor(db: Db, branch: { id: string; timezone: string; chairs: number; online_booking: z.infer<typeof bookingSettings> },
+export async function slotsFor(db: Db, branch: { id: string; timezone: string; chairs: number; online_booking: z.infer<typeof bookingSettings> },
   procedure: { default_minutes: number }, date: string, dentistId?: string): Promise<Slot[]> {
   const s = branch.online_booking;
   const tz = branch.timezone;
@@ -298,7 +299,7 @@ async function slotsFor(db: Db, branch: { id: string; timezone: string; chairs: 
   });
 }
 
-async function bookableProcedure(db: Db, id: string) {
+export async function bookableProcedure(db: Db, id: string) {
   const p = (await db.query('SELECT id, name_ar, name_en, category, default_minutes FROM procedures WHERE id = $1 AND is_active AND online_bookable', [id])).rows[0];
   if (!p) throw badRequest('not_bookable', 'This service cannot be booked online');
   return p;
@@ -310,6 +311,7 @@ const bookBody = z.object({
   first_name: z.string().trim().min(1).max(80), last_name: z.string().trim().min(1).max(80),
   mobile: z.string().regex(/^\+[0-9]{8,15}$/, 'Mobile in international format, e.g. +201001234567'),
   locale: z.enum(['ar', 'en']).default('ar'),
+  ref: z.string().trim().max(20).optional(),
 });
 
 export async function bookingRoutes(app: FastifyInstance) {
@@ -359,8 +361,10 @@ export async function bookingRoutes(app: FastifyInstance) {
       if (!slot) throw conflict('slot_taken', 'This time is no longer free. Please pick another.');
       // The same mobile is the same patient in this clinic (FR-TEN-03: one file per patient).
       let patient = (await db.query('SELECT id FROM patients WHERE mobile = $1 AND is_active ORDER BY created_at LIMIT 1', [b.mobile])).rows[0];
-      if (!patient) patient = await createPatient(db, t.id, br.id, t.ent.limits, { first_name: b.first_name, last_name: b.last_name, mobile: b.mobile, locale: b.locale });
-      else await linkPatientToBranch(db, t.id, patient.id, br.id);
+      if (!patient) {
+        patient = await createPatient(db, t.id, br.id, t.ent.limits, { first_name: b.first_name, last_name: b.last_name, mobile: b.mobile, locale: b.locale });
+        if (b.ref && t.ent.modules.has('LOY-REFER')) await tagReferral(db, patient.id, b.ref); // FR-RFP-02
+      } else await linkPatientToBranch(db, t.id, patient.id, br.id);
       const end = new Date(b.starts_at.getTime() + p.default_minutes * 60_000);
       const id = (await db.query(
         `INSERT INTO appointments (tenant_id, branch_id, patient_id, dentist_id, chair, during, category, procedure_id, source, reply_token)

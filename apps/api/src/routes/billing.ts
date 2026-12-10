@@ -8,6 +8,7 @@ import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { nextNumber } from '../services/numbering.js';
 import { visiblePatient } from '../services/patients.js';
 import { lockWallet, walletBalance, walletMove } from '../services/wallet.js';
+import { afterPayment } from '../services/loyalty.js';
 
 const M = 'RCM-BILL';
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -130,6 +131,8 @@ export async function billingRoutes(app: FastifyInstance) {
       if (credited > 0) await walletMove(db, { tenantId: ctx.tenantId, patientId: id, kind: 'overpayment', amount: credited, receiptId: rid, userId: ctx.userId });
       else credited = 0;
     }
+    // FR-FAM-04 / FR-RFP-03: points for what was paid (not the part from the wallet), and the referrer's reward.
+    await afterPayment(db, { tenantId: ctx.tenantId, patientId: id, amount: r2(total - fromWallet), receiptId: rid, userId: ctx.userId });
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'payment.receive', entity: 'receipt', entityId: rid, after: { number, total, payments: b.payments, to_wallet: credited } });
     reply.status(201);
     return { id: rid, number, total, to_wallet: credited, balance: (await account(db, id)).totals.balance, wallet: wallet ? await walletBalance(db, id) : null };
