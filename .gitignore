@@ -3,3 +3,7 @@ dist
 .env
 *.log
 coverage
+
+# Local hand-off copies
+*.bundle
+holool-dental-src.zip
