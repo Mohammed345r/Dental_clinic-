@@ -68,7 +68,7 @@ Responses tell the two failures apart: `module_not_subscribed` (the package lack
 
 ## 6. Messages
 
-Outgoing messages (welcome, staff invite, package change, past-due notice) are written to `outbox` in the same transaction. A worker (not built yet) delivers them over email, SMS, WhatsApp and push, in the recipient's language (FR-LNG-02).
+Outgoing messages are written to `outbox` in the same transaction as the change that causes them, in the recipient's language (FR-LNG-02). A worker in the API process (`services/outbox.ts`, on unless `OUTBOX_WORKER=off`) sends rows whose `send_after` has passed, locking them with `FOR UPDATE SKIP LOCKED` so several API instances can run it. A failed send is retried with backoff (2, 4, 8, 16 minutes) and marked `failed` after five attempts. Only the development provider exists so far: it records the message as sent and fails any recipient ending in `0000`, for tests. The WhatsApp Business and SMS providers plug in through `setProvider`. See §12 for reminders.
 
 ## 7. Payments (FR-WEB-04)
 
@@ -87,7 +87,7 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 | **0. Platform core** | Tenancy + RLS, module catalog, package builder, website sign-up and trial, subscription lifecycle, roles and module permissions, users and branches, limits and add-ons, audit, clinic app shell | 2, 3, 4, 13.4 (part), 13.5 (part) | **Done** |
 | 0.1 Hardening | Two-factor (SMS, TOTP), password reset, rate limits, support impersonation with consent, trial reminders and demo data (FR-TRI-01..03), payment gateways and tax invoices including ZATCA, outbox worker, Admin console UI | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | Next |
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
-| 1.1 Clinical follow-ups | Reminders and online booking (outbox worker), Rx and consent PDF with QR, inventory deduction on procedure done (FR-ODO-05), patient wallet payments, arch-view odontogram (`components/OdontogramImage`), drag-and-drop on the schedule, week view | 5.1, 8.1–8.3, 12.3, 13.7 | Next |
+| 1.1 Clinical follow-ups | ~~Reminders and online booking (outbox worker)~~ done (§12, provider integration pending); Rx and consent PDF with QR, inventory deduction on procedure done (FR-ODO-05), patient wallet payments, arch-view odontogram (`components/OdontogramImage`), drag-and-drop on the schedule, week view | 5.1, 8.1–8.3, 12.3, 13.7 | Next |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
@@ -102,7 +102,9 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 4. **User-management module.** It is a module (`PLT-IAM`), so a Branch Manager can be granted it (FR-USR-01). Non-owners can assign roles only inside their own branches and never the owner role.
 5. **Discount approval** is a core module (`TPL-DISC`), because permissions are granted per module. The Branch Manager template has it. A discount above the owner's percentage (`tenants.discount_approval_pct`, default 10%) entered by someone without it waits for approval, and an option with a pending discount cannot be accepted (FR-TPL-05).
 6. **Working hours** restrict booking only once a dentist has hours set for that branch. A new dentist can be booked straight away.
-7. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.
+7. **What counts as a message.** *Decided for now:* only WhatsApp and SMS messages to a patient count against the package's monthly `messages` limit. Welcome, invite and billing messages to the clinic do not. When the limit is reached, patient messages stay queued as `failed` with the reason and the log shows a banner.
+8. **Booking link.** Each clinic has a public `slug` (`/book/<slug>`), generated at sign-up and editable by the owner. Services and dentists are switched on for online booking clinic-wide; a dentist appears in a branch only with working hours there. A patient who books online is matched to an existing file by mobile number, otherwise a new file is created.
+9. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.
 
 ## 11. Clinical core (phase 1)
 
@@ -113,3 +115,10 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 * **Billing.** Payments go into the user's open cash shift, and one receipt can be split across methods. Closing the shift compares counted cash with the float plus cash taken. Invoices and credit notes are numbered per clinic (`doc_sequences`); a credit note cannot exceed what is left on its invoice. E-invoicing (ETA, ZATCA) is phase 4.
 * **E-prescribing.** A rule engine checks each drug against the patient's allergies (including cross-allergy), current medicines, conditions, age and drugs already on the prescription. Each alert gives its source and safer alternatives. A blocking alert (a documented allergy or a high-severity finding) needs a written reason, and every alert and decision is audited. Only the prescriber can sign; signing adds the drugs to the medication list.
 * **E-consent.** The patient signs a template either on the clinic tablet or through a one-time WhatsApp link, which stops working after use.
+
+## 12. Reminders and online booking (ENG-REM, ENG-BOOK)
+
+* **Reminders (FR-REM-01..03).** Booking a visit queues a confirmation and a reminder at each of the clinic's `reminder_hours` (default 48 h and 3 h; up to three), on its `reminder_channel`. Moving a visit re-queues them; cancelling or a no-show cancels them. A message whose visit is no longer booked or confirmed when it is due is `skipped`. Completing a visit queues aftercare instructions (by procedure category, 30 minutes later) and, for procedures with `recall_months`, a recall; a new booking cancels a pending recall.
+* **Patient replies (FR-REM-02).** Each message carries a private link (`/r/<token>`) where the patient confirms, cancels or asks for another time. Replies on WhatsApp/SMS arrive at `POST /v1/hooks/inbound-message` (shared secret in `x-hook-secret`), are matched to the patient's latest upcoming visit, and accept `1/2/3` or words in Arabic and English. A request for another time flags the visit on the schedule; moving it sends a new confirmation.
+* **Online booking (FR-BOOK-01..03).** Owners turn it on per branch in Settings: slot step, gap between visits, minimum notice, how far ahead, an optional deposit (shown, not yet collected), and which services and dentists. Free times need the dentist's working hours, no overlap with visits or leave (with the gap), and a free chair. The booking re-checks the slot inside the transaction and the database constraints refuse a double booking. Booking closes when the package lacks `ENG-BOOK` or the clinic is read-only or suspended.
+* **Still to do.** WhatsApp Business and SMS providers and their inbound webhooks; collecting the deposit; rate limit and CAPTCHA on the public booking endpoint (marked `TODO(NFR)` in the code); quiet hours for reminders.

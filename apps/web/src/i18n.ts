@@ -1,5 +1,6 @@
 /** Arabic (friendly Egyptian) and English copy. The English screen mirrors the Arabic one. */
 import { clinical } from './i18n-clinical';
+import { engagement } from './i18n-engagement';
 export type Locale = 'ar' | 'en';
 
 const base = {
@@ -78,10 +79,10 @@ const base = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
-const dict = { ...base, ...clinical } satisfies Record<string, Record<Locale, string>>;
+const dict = { ...base, ...clinical, ...engagement } satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof dict;
-export const translate = (locale: Locale) => (k: Key) => dict[k][locale];
+export const translate = (locale: Locale) => (k: Key) => dict[k]?.[locale] ?? String(k);
 
 export function fmtDate(d: string | Date | null | undefined, locale: Locale) {
   if (!d) return '—';

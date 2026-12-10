@@ -12,7 +12,7 @@ interface Sub {
   limits: Record<string, number | null>; usage: Record<string, number>;
 }
 
-const SHOWN = ['branches', 'staff_users', 'chairs', 'active_patients'] as const;
+const SHOWN = ['branches', 'staff_users', 'chairs', 'active_patients', 'messages'] as const;
 
 /** FR-SUB-05: usage against limits, renewal date, add-ons. */
 export function SubscriptionPage() {

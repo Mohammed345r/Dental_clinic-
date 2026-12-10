@@ -13,6 +13,7 @@ export interface Appt {
   category: string; status: string; note: string | null; cancel_reason: string | null; arrived_at: string | null;
   patient_name: string; record_no: string; dentist_name: string; procedure_ar: string | null; procedure_en: string | null;
   waiting_minutes?: number;
+  source?: string; confirmed_via?: 'clinic' | 'reply' | 'link' | null; reschedule_requested_at?: string | null;
 }
 interface Dentist { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] | null }
 interface Procedure { id: string; code: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | null }
@@ -61,6 +62,7 @@ export function SchedulePage() {
   useEffect(() => { const h = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(h); }, []);
 
   const visible = appts.filter((a) => a.status !== 'cancelled');
+  const asks = visible.filter((a) => a.reschedule_requested_at && ['booked', 'confirmed'].includes(a.status));
   const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
   // Axis: 9:00–21:00 by default, stretched to fit the day's visits and working hours.
   const [axisFrom, axisTo] = useMemo(() => {
@@ -108,6 +110,13 @@ export function SchedulePage() {
         </div>
       )}
 
+      {asks.length > 0 && (
+        <div className="banner warning" role="status"><Icon name="appointments" />
+          <span className="grow">{t('rescheduleBanner')}</span>
+          {asks.slice(0, 3).map((a) => <button key={a.id} className="btn btn-sm btn-outline" onClick={() => setOpen(a)}>{a.patient_name}</button>)}
+        </div>
+      )}
+
       <div className="grid">
         <section className="card stack c8" style={{ gridColumn: 'span 9' }}>
           <div className="hd-row">
@@ -144,8 +153,8 @@ export function SchedulePage() {
                           <button key={a.id} className={`ap ${TONE[a.category] ?? 'sky'} ${cls}`}
                             style={{ insetInlineStart: pct(s), width: `calc(${pct(axisFrom + e - s)} - 4px)` }} onClick={() => setOpen(a)}
                             aria-label={`${a.patient_name} ${fmtTime(a.starts_at, locale, tz)}`}>
-                            <b>{a.patient_name}</b>
-                            <span>{fmtTime(a.starts_at, locale, tz)} · {by === 'chair' ? a.dentist_name : `${t('chair')} ${a.chair}`}</span>
+                            <b>{a.reschedule_requested_at && <i className="ap-flag" title={t('rescheduleRequested')} />}{a.patient_name}</b>
+                            <span>{a.source === 'online' && <>{t('online')} · </>}{fmtTime(a.starts_at, locale, tz)} · {by === 'chair' ? a.dentist_name : `${t('chair')} ${a.chair}`}</span>
                             {proc && <span>{proc}</span>}
                           </button>
                         );
@@ -260,6 +269,17 @@ function ApptDialog({ appt, onClose, onChanged }: { appt: Appt; onClose: () => v
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
   const proc = (locale === 'ar' ? appt.procedure_ar : appt.procedure_en);
+  const movable = !readOnly && ['booked', 'confirmed'].includes(appt.status);
+  const [mv, setMv] = useState({ date: ymdIn(new Date(appt.starts_at), tz), time: hm(minutesIn(appt.starts_at, tz)), chair: appt.chair });
+
+  async function reschedule(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api(`/clinic/schedule/appointments/${appt.id}`, { method: 'PATCH', body: { starts_at: zonedToUtc(mv.date, mv.time, tz).toISOString(), chair: mv.chair } });
+      toast(t('moved')); onChanged();
+    } catch (err) { fail(err); } finally { setBusy(false); }
+  }
 
   async function move(status: string) {
     if (status === 'cancelled' && !cancelling) { setCancelling(true); return; }
@@ -271,7 +291,13 @@ function ApptDialog({ appt, onClose, onChanged }: { appt: Appt; onClose: () => v
   }
   return (
     <Dialog title={appt.patient_name} onClose={onClose}>
-      <div className="row"><span className="chip chip-blue">{t(`st_${appt.status}` as Key)}</span><span className="muted ltr small">{appt.record_no}</span></div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <span className="chip chip-blue">{t(`st_${appt.status}` as Key)}</span>
+        {appt.status === 'confirmed' && appt.confirmed_via && <span className="small muted">{t('confirmedBy')} {t(`via_${appt.confirmed_via}` as Key)}</span>}
+        {appt.source === 'online' && <span className="chip chip-violet">{t('online')}</span>}
+        {appt.reschedule_requested_at && <span className="chip chip-warning dot">{t('rescheduleRequested')}</span>}
+        <span className="grow" /><span className="muted ltr small">{appt.record_no}</span>
+      </div>
       <div className="rows small">
         <div><span className="muted grow">{t('time')}</span><b>{fmtTime(appt.starts_at, locale, tz)} – {fmtTime(appt.ends_at, locale, tz)}</b></div>
         <div><span className="muted grow">{t('dentist')}</span><b>{appt.dentist_name}</b></div>
@@ -280,6 +306,16 @@ function ApptDialog({ appt, onClose, onChanged }: { appt: Appt; onClose: () => v
         {appt.note && <div><span className="muted grow">{t('note')}</span><span>{appt.note}</span></div>}
         {appt.cancel_reason && <div><span className="muted grow">{t('cancelReason')}</span><span>{appt.cancel_reason}</span></div>}
       </div>
+      {movable && !cancelling && (
+        <form className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }} onSubmit={reschedule}>
+          <label className="lbl">{t('date')}<input className="input" type="date" required value={mv.date} onChange={(e) => setMv({ ...mv, date: e.target.value })} /></label>
+          <label className="lbl">{t('time')}<input className="input" type="time" step={300} required value={mv.time} onChange={(e) => setMv({ ...mv, time: e.target.value })} /></label>
+          <label className="lbl">{t('chair')}<select className="input" value={mv.chair} onChange={(e) => setMv({ ...mv, chair: Number(e.target.value) })}>
+            {Array.from({ length: me!.branch.chairs }, (_, i) => i + 1).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select></label>
+          <button className="btn btn-sm btn-outline" disabled={busy}>{t('moveVisit')}</button>
+        </form>
+      )}
       {cancelling && (
         <label className="lbl">{t('cancelReason')}<input className="input" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       )}

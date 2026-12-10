@@ -1,0 +1,232 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api, ApiError } from '../api';
+import { useApp } from '../app-context';
+import { fmtTime, ymdIn, type Key, type Locale } from '../i18n';
+import { Icon, LogoMark } from '../icons';
+
+interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number }
+interface Branch { id: string; name: string; city: string | null; timezone: string; horizon_days: number; deposit: { amount: number } | null; services: Service[]; dentists: { id: string; name: string; specialty: string | null }[] }
+interface Clinic { clinic: string; slug: string; branches: Branch[] }
+interface Slot { starts_at: string; dentist_id: string; dentist_name: string }
+interface Visit {
+  clinic: string; branch: string; timezone: string; dentist: string; starts_at: string; ends_at: string;
+  procedure_ar: string | null; procedure_en: string | null; status: string; reschedule_requested: boolean; locale: Locale;
+}
+
+const dayLabel = (ymd: string, locale: Locale) => {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { ...o, timeZone: 'UTC' }).format(d);
+  return { wd: f({ weekday: 'short' }), d: f({ day: 'numeric' }), m: f({ month: 'short' }) };
+};
+const longWhen = (iso: string, tz: string, locale: Locale) =>
+  `${new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(new Date(iso))} · ${fmtTime(iso, locale, tz)}`;
+
+function PublicFrame({ title, children }: { title: string; children: ReactNode }) {
+  const { t, locale, setLocale } = useApp();
+  return (
+    <div className="pub">
+      <div className="pub-col">
+        <div className="row">
+          <span className="logo grow"><LogoMark /><span>{title}</span></span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}><Icon name="globe" size="sm" />{t('language')}</button>
+        </div>
+        {children}
+        <p className="caption muted" style={{ textAlign: 'center' }}>HOLOOL Dental</p>
+      </div>
+    </div>
+  );
+}
+
+/** FR-BOOK-01: a patient picks a service, dentist and free time, then leaves a name and mobile. */
+export function BookingPage() {
+  const { slug = '' } = useParams();
+  const { t, locale, pick } = useApp();
+  const [c, setC] = useState<Clinic | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [branchId, setBranchId] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const [dentistId, setDentistId] = useState('');
+  const [day, setDay] = useState('');
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const [f, setF] = useState({ first_name: '', last_name: '', mobile: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [done, setDone] = useState<(Visit & { token: string }) | null>(null);
+
+  useEffect(() => {
+    api<Clinic>(`/public/book/${slug}`).then((r) => {
+      setC(r);
+      if (r.branches.length === 1) setBranchId(r.branches[0].id);
+      if (!r.branches.length) setClosed(true);
+    }).catch(() => setClosed(true));
+  }, [slug]);
+
+  const branch = c?.branches.find((b) => b.id === branchId);
+  const days = useMemo(() => {
+    if (!branch) return [];
+    const out: string[] = [];
+    for (let i = 0; i < Math.min(branch.horizon_days, 14); i++) out.push(ymdIn(new Date(Date.now() + i * 86_400_000), branch.timezone));
+    return [...new Set(out)];
+  }, [branch]);
+  useEffect(() => { if (days.length && !days.includes(day)) setDay(days[0]); }, [days]);
+
+  useEffect(() => {
+    setSlot(null);
+    if (!branch || !serviceId || !day) { setSlots(null); return; }
+    setSlots(null);
+    const q = new URLSearchParams({ branch_id: branch.id, procedure_id: serviceId, date: day, ...(dentistId ? { dentist_id: dentistId } : {}) });
+    api<Slot[]>(`/public/book/${slug}/slots?${q}`).then(setSlots).catch(() => setSlots([]));
+  }, [branchId, serviceId, dentistId, day, nonce]);
+
+  if (closed) return <PublicFrame title={c?.clinic ?? 'HOLOOL Dental'}><div className="card empty"><Icon name="appointments" size="lg" /><p>{t('bookingClosed')}</p></div></PublicFrame>;
+  if (!c) return null;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slot || !branch) return;
+    setBusy(true); setErr('');
+    try {
+      setDone(await api(`/public/book/${slug}`, { method: 'POST', body: {
+        branch_id: branch.id, procedure_id: serviceId, dentist_id: dentistId || slot.dentist_id, starts_at: slot.starts_at,
+        ...f, mobile: f.mobile.replace(/[\s-]/g, ''), locale,
+      } }));
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : t('error'));
+      if (x instanceof ApiError && x.code === 'slot_taken') setNonce((n) => n + 1); // someone took it: show what is still free
+    } finally { setBusy(false); }
+  };
+
+  if (done) {
+    return (
+      <PublicFrame title={c.clinic}>
+        <div className="card stack" role="status">
+          <span className="chip chip-mint dot" style={{ alignSelf: 'flex-start' }}>{t('booked')}</span>
+          <h1 className="title" style={{ fontSize: 24, lineHeight: '32px' }}>{longWhen(done.starts_at, done.timezone, locale)}</h1>
+          <p className="muted">{pick({ name_ar: done.procedure_ar ?? '', name_en: done.procedure_en ?? '' })} · {done.dentist} · {done.branch}</p>
+          {branch?.deposit && <div className="banner info">{t('depositNote')} <b className="num">{branch.deposit.amount}</b></div>}
+          <p>{t('bookedLead')}</p>
+          <Link className="btn btn-ink" to={`/r/${done.token}`}>{t('manageVisit')}</Link>
+        </div>
+      </PublicFrame>
+    );
+  }
+
+  return (
+    <PublicFrame title={c.clinic}>
+      <h1 className="title" style={{ fontSize: 28, lineHeight: '36px' }}>{t('bookTitle')}</h1>
+      <form className="card stack" onSubmit={submit}>
+        {c.branches.length > 1 && (
+          <label className="lbl">{t('chooseBranch')}
+            <select className="input" required value={branchId} onChange={(e) => { setBranchId(e.target.value); setServiceId(''); setDentistId(''); }}>
+              <option value="" disabled>—</option>
+              {c.branches.map((b) => <option key={b.id} value={b.id}>{b.name}{b.city ? ` — ${b.city}` : ''}</option>)}
+            </select>
+          </label>
+        )}
+        {branch && (<>
+          <label className="lbl">{t('chooseService')}
+            <select className="input" required value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+              <option value="" disabled>—</option>
+              {branch.services.map((s) => <option key={s.id} value={s.id}>{pick(s)} · {s.default_minutes} {t('minutesShort')}</option>)}
+            </select>
+          </label>
+          <label className="lbl">{t('chooseDentist')}
+            <select className="input" value={dentistId} onChange={(e) => setDentistId(e.target.value)}>
+              <option value="">{t('anyDentist')}</option>
+              {branch.dentists.map((d) => <option key={d.id} value={d.id}>{d.name}{d.specialty ? ` — ${d.specialty}` : ''}</option>)}
+            </select>
+          </label>
+        </>)}
+        {branch && serviceId && (<>
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="lbl">{t('chooseDay')}</span>
+            <div className="days" role="radiogroup" aria-label={t('chooseDay')}>
+              {days.map((d) => { const l = dayLabel(d, locale); return (
+                <button type="button" key={d} role="radio" aria-checked={d === day} className={d === day ? 'on' : ''} onClick={() => setDay(d)}>
+                  <span>{l.wd}</span><b>{l.d}</b><span>{l.m}</span>
+                </button>
+              ); })}
+            </div>
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="lbl">{t('chooseTime')}</span>
+            {slots === null ? <p className="muted small">…</p> : slots.length === 0 ? <p className="muted small">{t('noSlots')}</p> : (
+              <div className="slots" role="radiogroup" aria-label={t('chooseTime')}>
+                {slots.map((s) => (
+                  <button type="button" key={s.starts_at + s.dentist_id} role="radio" aria-checked={slot?.starts_at === s.starts_at}
+                    className={slot?.starts_at === s.starts_at ? 'on' : ''} onClick={() => setSlot(s)} title={s.dentist_name}>
+                    {fmtTime(s.starts_at, locale, branch.timezone)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {slot && !dentistId && <p className="small muted">{t('dentist')}: {slot.dentist_name}</p>}
+          </div>
+        </>)}
+        {slot && (<>
+          <h2 className="card-t" style={{ fontSize: 17 }}>{t('yourDetails')}</h2>
+          <div className="row" style={{ gap: 12 }}>
+            <label className="lbl grow">{t('firstName')}<input className="input" required autoComplete="given-name" value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} /></label>
+            <label className="lbl grow">{t('lastName')}<input className="input" required autoComplete="family-name" value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} /></label>
+          </div>
+          <label className="lbl">{t('mobile')}
+            <input className="input ltr" required inputMode="tel" autoComplete="tel" placeholder="+201001234567" pattern="\+[0-9\s-]{8,20}" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} />
+            <span className="caption muted">{t('mobileHint')}</span>
+          </label>
+          {branch?.deposit && <div className="banner info">{t('depositNote')} <b className="num">{branch.deposit.amount}</b></div>}
+          {err && <div className="banner danger" role="alert">{err}</div>}
+          <button className="btn btn-ink" disabled={busy}>{t('confirmBooking')}</button>
+        </>)}
+      </form>
+    </PublicFrame>
+  );
+}
+
+/** FR-REM-02: the link in a confirmation or reminder. The patient confirms, cancels or asks for another time. */
+export function VisitReplyPage() {
+  const { token = '' } = useParams();
+  const { t, locale, pick } = useApp();
+  const [v, setV] = useState<Visit | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<Visit>(`/public/visits/${token}`).then(setV).catch(() => setMissing(true)); }, [token]);
+
+  const act = async (action: 'confirm' | 'cancel' | 'reschedule') => {
+    if (action === 'cancel' && !confirm(t('cancelVisit') + '?')) return;
+    setBusy(true); setErr('');
+    try {
+      setV(await api<Visit>(`/public/visits/${token}`, { method: 'POST', body: { action } }));
+      setMsg(action === 'confirm' ? t('visitConfirmed') : action === 'cancel' ? t('visitCancelled') : t('rq_sent'));
+    } catch (x) { setErr(x instanceof ApiError ? x.message : t('error')); } finally { setBusy(false); }
+  };
+
+  if (missing) return <PublicFrame title="HOLOOL Dental"><div className="card empty"><p>{t('visitNotFound')}</p></div></PublicFrame>;
+  if (!v) return null;
+  const open = ['booked', 'confirmed'].includes(v.status) && new Date(v.starts_at).getTime() > Date.now();
+  const chip = v.status === 'confirmed' ? 'chip-mint' : v.status === 'cancelled' ? 'chip-danger' : v.status === 'booked' ? 'chip-blue' : '';
+  return (
+    <PublicFrame title={v.clinic}>
+      <div className="card stack">
+        <div className="row"><span className="caption muted grow">{t('yourVisit')}</span><span className={`chip dot ${chip}`}>{t(`st_${v.status}` as Key)}</span></div>
+        <h1 className="title" style={{ fontSize: 24, lineHeight: '32px' }}>{longWhen(v.starts_at, v.timezone, locale)}</h1>
+        <p className="muted">{pick({ name_ar: v.procedure_ar ?? '', name_en: v.procedure_en ?? '' })}{v.procedure_ar ? ' · ' : ''}{v.dentist} · {v.branch}</p>
+        {msg && <div className="banner info" role="status">{msg}</div>}
+        {!msg && v.reschedule_requested && open && <div className="banner warning">{t('rq_sent')}</div>}
+        {!msg && v.status === 'cancelled' && <div className="banner danger">{t('visitCancelled')}</div>}
+        {err && <div className="banner danger" role="alert">{err}</div>}
+        {open && (
+          <div className="stack" style={{ gap: 8 }}>
+            {v.status === 'booked' && <button className="btn btn-ink" disabled={busy} onClick={() => act('confirm')}>{t('confirmVisit')}</button>}
+            {!v.reschedule_requested && <button className="btn btn-outline" disabled={busy} onClick={() => act('reschedule')}>{t('changeTime')}</button>}
+            <button className="btn btn-outline danger-t" disabled={busy} onClick={() => act('cancel')}>{t('cancelVisit')}</button>
+          </div>
+        )}
+      </div>
+    </PublicFrame>
+  );
+}

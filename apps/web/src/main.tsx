@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './styles.css';
 import { AppProvider, useApp } from './app-context';
 import { Shell } from './Shell';
@@ -13,9 +13,22 @@ import { SubscriptionPage } from './pages/Subscription';
 import { AuditPage } from './pages/Audit';
 import { SchedulePage } from './pages/Schedule';
 import { PatientFilePage } from './pages/PatientFile';
+import { SettingsPage } from './pages/Settings';
+import { MessagesPage } from './pages/Messages';
+import { BookingPage, VisitReplyPage } from './pages/Public';
 
 function Routed() {
   const { me } = useApp();
+  const { pathname } = useLocation();
+  // Patient-facing pages need no sign-in.
+  if (/^\/(book|r)\//.test(pathname)) {
+    return (
+      <Routes>
+        <Route path="/book/:slug" element={<BookingPage />} />
+        <Route path="/r/:token" element={<VisitReplyPage />} />
+      </Routes>
+    );
+  }
   if (!me) return <LoginPage />;
   return (
     <Shell>
@@ -24,6 +37,8 @@ function Routed() {
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/patients" element={<PatientsPage />} />
         <Route path="/patients/:id" element={<PatientFilePage />} />
+        <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/team" element={<UsersPage />} />
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/subscription" element={<SubscriptionPage />} />

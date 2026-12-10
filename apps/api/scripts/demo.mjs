@@ -1,10 +1,11 @@
 // Usage: start the API, then `pnpm --filter @holool/api demo` (or `node scripts/demo.mjs`). Log in as owner@demo.local / demo-pass-123.
 // Set API_URL to point elsewhere. Run it on an empty database: the sign-up fails if the demo clinic already exists.
 // Builds a demo clinic through the public API: pro package, 4 chairs, 3 dentists, patients, a day of visits,
-// medical alerts, chart findings, a treatment plan, a payment and a prescription draft.
+// medical alerts, chart findings, a treatment plan, a payment and a prescription draft; online booking at /book/ebtisama
+// and next working day's visits with patient replies (needs the outbox worker on, as it is by default).
 const B = (process.env.API_URL ?? 'http://localhost:4000') + '/v1';
-async function call(token, method, path, body, branch) {
-  const r = await fetch(B + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(branch ? { 'x-branch-id': branch } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function call(token, method, path, body, branch, extra = {}) {
+  const r = await fetch(B + path, { method, headers: { ...extra, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(branch ? { 'x-branch-id': branch } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const txt = await r.text(); const data = txt ? JSON.parse(txt) : null;
   if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${txt}`);
   return data;
@@ -84,4 +85,28 @@ await O('POST', '/clinic/shifts/open', { opening_float: 500 });
 await O('POST', `/clinic/patients/${mona}/receipts`, { payments: [{ method: 'cash', amount: 1000 }, { method: 'card', amount: 1500, reference: '4411' }] });
 await O('POST', `/clinic/patients/${mona}/invoices`, {});
 await O('POST', `/clinic/patients/${mona}/prescriptions`, {});
-console.log(JSON.stringify({ branch: br, mona, today }));
+
+// Online booking open in this branch, with the default bookable services and all three dentists.
+const ob = await O('GET', '/clinic/online-booking');
+await O('PUT', '/clinic/online-booking', { settings: { ...ob.settings, enabled: true, lead_hours: 1 }, slug: 'ebtisama',
+  procedure_ids: ob.procedures.filter((p) => p.online_bookable).map((p) => p.id), dentist_ids: ob.dentists.map((d) => d.id) });
+
+// Next working day (the demo dentists are off on Fridays): visits whose patients answer the WhatsApp confirmation.
+let ahead = 1;
+const ymdAt = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + n * 86_400_000));
+while (new Date(`${ymdAt(ahead)}T12:00:00Z`).getUTCDay() === 5) ahead++;
+const tomorrow = ymdAt(ahead);
+const later = (pi, dentist, chair, hm, code, minutes) => O('POST', '/clinic/schedule/appointments', { patient_id: pts[pi].id, dentist_id: dentist, chair, starts_at: at(tomorrow, hm), procedure_id: P(code), minutes });
+await later(3, me.user.id, 1, '11:00', 'FIL-COMP', 45);
+await later(2, hala, 3, '12:00', 'WHITEN', 60);
+await later(1, karim, 2, '16:00', 'EXT-SURG', 60);
+// The outbox worker sends confirmations every OUTBOX_INTERVAL_MS (15 s by default); wait for them, then reply.
+const hook = (from, text) => call(null, 'POST', '/hooks/inbound-message', { channel: 'whatsapp', from, text }, null, { 'x-hook-secret': process.env.INBOUND_HOOK_SECRET ?? 'dev-inbound-secret' });
+for (let i = 0; i < 30; i++) {
+  const log = await O('GET', '/clinic/messages?status=sent');
+  if (log.messages.filter((m) => m.template === 'appt_confirmation').length >= 3) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+await hook(people[3][2], '3');
+await hook(people[2][2], 'تمام');
+console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

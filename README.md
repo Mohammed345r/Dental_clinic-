@@ -44,7 +44,7 @@ The web app runs on http://localhost:5173 and sends `/v1` requests to the API on
 
 To get a clinic to sign in to, create one through the sign-up API:
 
-Or load a demo clinic with data on every clinical screen: three dentists, four chairs, a day of visits with a waiting room, medical alerts, a tooth chart, an accepted treatment plan, a payment and a draft prescription. Run it once on an empty database, while the API is running. Then sign in as `owner@demo.local` / `demo-pass-123`.
+Or load a demo clinic with data on every clinical screen: three dentists, four chairs, a day of visits with a waiting room, medical alerts, a tooth chart, an accepted treatment plan, a payment and a draft prescription, online booking at `http://localhost:5173/book/ebtisama`, and next-day visits where patients answered the WhatsApp confirmation (one asked for another time). Run it once on an empty database, while the API is running. Then sign in as `owner@demo.local` / `demo-pass-123`.
 
 ```bash
 pnpm --filter @holool/api demo
@@ -72,3 +72,7 @@ The API tests run against `holool_test` (set `TEST_DATABASE_URL` to use another 
 | `JWT_SECRET` | development value: **set it in every real environment** |
 | `PORT` | `4000` |
 | `CORS_ORIGINS` | `http://localhost:5173` |
+| `PUBLIC_WEB_URL` | `http://localhost:5173`: base of the booking link and of the reply links in messages |
+| `OUTBOX_WORKER` | on; `off` stops this process from sending queued messages |
+| `OUTBOX_INTERVAL_MS` | `15000` |
+| `INBOUND_HOOK_SECRET` | development value: **set it in every real environment**; the WhatsApp/SMS provider sends it in `x-hook-secret` |

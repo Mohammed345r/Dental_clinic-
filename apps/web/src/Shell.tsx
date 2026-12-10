@@ -14,10 +14,12 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/', label: 'home', icon: 'home', show: true },
     { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED') },
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
+    { to: '/messages', label: 'messages', icon: 'messages', show: can('ENG-REM') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },
   ];
   const ownerNav: NavItem[] = [
+    { to: '/settings', label: 'settings', icon: 'settings', show: owner },
     { to: '/subscription', label: 'subscription', icon: 'payments', show: owner },
     { to: '/audit', label: 'audit', icon: 'reports', show: owner },
   ];
