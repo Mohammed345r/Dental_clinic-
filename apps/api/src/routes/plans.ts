@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Db } from '../db/pool.js';
 import { clinic, type ClinicCtx } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
+import { deductMaterials } from '../services/inventory.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { isValidFdi, normaliseSurfaces } from '../domain/odontogram.js';
 import { discountNeedsApproval, optionTotals } from '../domain/plan-rules.js';
@@ -92,7 +93,8 @@ async function completeProcedure(db: Db, ctx: ClinicCtx, patientId: string, x: {
     `INSERT INTO charges (tenant_id, patient_id, branch_id, plan_item_id, procedure_id, description, tooth, amount, posted_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [ctx.tenantId, patientId, ctx.branchId, x.plan_item_id, p.id, p.name_en, x.tooth, x.amount, ctx.userId])).rows[0];
-  // TODO(FR-ODO-05): deduct the procedure's linked materials from inventory (OPS-INV).
+  // FR-ODO-05: the procedure's bill of materials leaves the branch stock.
+  if (ctx.ent.modules.has('OPS-INV')) await deductMaterials(db, { tenantId: ctx.tenantId, userId: ctx.userId, branchId: ctx.branchId }, p.id, charge.id);
   return charge;
 }
 

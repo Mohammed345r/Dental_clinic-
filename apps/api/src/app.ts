@@ -15,6 +15,7 @@ import { billingRoutes } from './routes/billing.js';
 import { publicConsentRoutes, rxRoutes } from './routes/rx.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { walletRoutes } from './routes/wallet.js';
+import { inventoryRoutes } from './routes/inventory.js';
 import { bookingRoutes, engagementRoutes, hookRoutes, replyRoutes } from './routes/engagement.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
@@ -53,5 +54,6 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(engagementRoutes, { prefix: '/v1/clinic' });
   await app.register(dashboardRoutes, { prefix: '/v1/clinic' });
   await app.register(walletRoutes, { prefix: '/v1/clinic' });
+  await app.register(inventoryRoutes, { prefix: '/v1/clinic' });
   return app;
 }

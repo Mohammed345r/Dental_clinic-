@@ -56,6 +56,8 @@ export const ERRORS_AR: Record<string, string> = {
   visit_closed: 'الموعد ده ما ينفعش يتأكد دلوقتي',
   visit_passed: 'الموعد ده بدأ أو عدّى',
   wallet_insufficient: 'رصيد المحفظة مش كفاية',
+  not_enough_stock: 'الكمية مش موجودة في المكان ده',
+  sku_taken: 'كود الصنف ده مستخدم قبل كده',
   wallet_over_due: 'المحفظة تدفع اللي على المريض بس، مش أكتر',
   wallet_not_available: 'محفظة المريض مش في باقتك',
   already_decided: 'الطلب ده اتردّ عليه قبل كده',

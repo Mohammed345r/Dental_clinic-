@@ -83,3 +83,67 @@ describe('patient wallet (16.3)', () => {
     expect((await owner.get(`/v1/clinic/patients/${patient.id}/wallet`)).body.error).toBe('module_not_subscribed');
   });
 });
+
+describe('inventory (12.3, FR-ODO-05)', () => {
+  it('starts a clinic with supplies and bills of materials', async () => {
+    const { owner, proc } = await clinic();
+    const items = (await owner.get('/v1/clinic/inventory/items')).body as any[];
+    expect(items.length).toBeGreaterThan(10);
+    expect(items.find((i) => i.sku === 'GLV-M')).toMatchObject({ here: 0, central: 0, low: true });
+    const bom = (await owner.get(`/v1/clinic/procedures/${proc('EXT-S').id}/materials`)).body;
+    expect(bom.map((m: any) => `${m.sku}:${m.qty}`).sort()).toEqual(['ANES-CART:1', 'GAUZE:4', 'GLV-M:1', 'NDL-SH:1']);
+  });
+
+  it('deducts materials first-expiry-first when a procedure is done, and records a shortage without blocking', async () => {
+    const { owner, b, patient, proc } = await clinic();
+    const items = (await owner.get('/v1/clinic/inventory/items')).body as any[];
+    const sku = (s: string) => items.find((i) => i.sku === s).id;
+    const recv = (item: string, qty: number, unit_cost: number, expires_on?: string, place?: string) =>
+      owner.post('/v1/clinic/inventory/receive', { item_id: sku(item), qty, unit_cost, expires_on, ...(place ? { place } : {}) });
+    expect((await recv('ANES-CART', 10, 20, '2030-01-01')).status).toBe(201);
+    await recv('ANES-CART', 5, 25, '2028-06-01');           // expires first: used first
+    await recv('GLV-M', 100, 2);
+    await recv('GAUZE', 2, 1);                               // only 2 of the 4 needed
+
+    await owner.post(`/v1/clinic/patients/${patient.id}/procedures`, { procedure_id: proc('EXT-S').id, tooth: '48' });
+    const batches = (await owner.get(`/v1/clinic/inventory/items/${sku('ANES-CART')}/batches`)).body;
+    expect(batches.batches.map((x: any) => `${x.expires_on.slice(0, 7)}:${x.qty}`)).toEqual(['2028-06:4', '2030-01:10']);
+    const after = (await owner.get('/v1/clinic/inventory/items')).body as any[];
+    const get = (s: string) => after.find((i) => i.sku === s);
+    expect(get('GLV-M').here).toBe(99);
+    expect(get('GAUZE')).toMatchObject({ here: -2, short: true });
+    expect(get('NDL-SH').here).toBe(-1);
+    const mv = (await owner.get(`/v1/clinic/inventory/items/${sku('GAUZE')}/movements`)).body;
+    expect(mv[0]).toMatchObject({ kind: 'use', qty: -2, charge_description: 'Simple extraction', charge_tooth: '48' });
+
+    // A count settles the shortage: 10 on the shelf now.
+    const c = (await owner.post('/v1/clinic/inventory/counts', { lines: [{ item_id: sku('GAUZE'), counted: 10 }] })).body;
+    expect(c[0]).toMatchObject({ before: -2, counted: 10, difference: 12 });
+    expect((await owner.get(`/v1/clinic/inventory/items/${sku('GAUZE')}/batches`)).body.on_hand).toMatchObject({ qty: 10, shortage: 0 });
+    void b;
+  });
+
+  it('transfers between the central warehouse and branches, and alerts on low stock and expiry', async () => {
+    const { owner, b, t } = await clinic();
+    const items = (await owner.get('/v1/clinic/inventory/items')).body as any[];
+    const comp = items.find((i) => i.sku === 'COMP-A2').id;
+    await owner.post('/v1/clinic/inventory/receive', { item_id: comp, qty: 20, unit_cost: 300, place: 'central', expires_on: '2031-01-01' });
+    expect((await owner.post('/v1/clinic/inventory/transfers', { item_id: comp, from: 'central', to: b, qty: 25 })).body.error).toBe('not_enough_stock');
+    const tr = (await owner.post('/v1/clinic/inventory/transfers', { item_id: comp, from: 'central', to: b, qty: 8 })).body;
+    expect(tr).toMatchObject({ from: { qty: 12 }, to: { qty: 8 } });
+    const moved = (await owner.get(`/v1/clinic/inventory/items/${comp}/batches?place=${b}`)).body.batches;
+    expect(moved[0]).toMatchObject({ qty: 8, unit_cost: 300, expires_on: expect.stringContaining('2031-01-01') });
+
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    const etch = items.find((i) => i.sku === 'ETCH').id;
+    await owner.post('/v1/clinic/inventory/receive', { item_id: etch, qty: 30, unit_cost: 5, expires_on: soon });
+    const al = (await owner.get('/v1/clinic/inventory/alerts')).body;
+    expect(al.expiring).toEqual([expect.objectContaining({ sku: 'ETCH', qty: 30, expired: false })]);
+    expect(al.low.map((x: any) => x.sku)).toContain('GLV-M');
+    expect(al.low.map((x: any) => x.sku)).not.toContain('COMP-A2'); // 8 > reorder level 5
+
+    // Staff without the module cannot see stock.
+    const asst = client(app, (await staff(app, t.token, 'assistant', b)).token);
+    expect((await asst.get('/v1/clinic/inventory/items')).body.error).toBe('module_not_granted');
+  });
+});

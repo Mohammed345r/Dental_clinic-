@@ -378,6 +378,7 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 16px; resize: ver
 .qi { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; cursor: pointer; font-size: 13px; line-height: 20px; }
 .qi b { display: block; font-size: 14px; }
 .qi .caption { display: block; }
+.qi.on { color: var(--primary); font-weight: 600; }
 .qi:focus-visible { outline: 2px solid var(--primary); }
 .tl-track .nowline { top: 0; bottom: 0; margin-inline-start: -1px; }
 

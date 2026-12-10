@@ -15,6 +15,7 @@ import { SchedulePage } from './pages/Schedule';
 import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
+import { InventoryPage } from './pages/Inventory';
 import { BookingPage, VisitReplyPage } from './pages/Public';
 
 function Routed() {
@@ -38,6 +39,7 @@ function Routed() {
         <Route path="/patients" element={<PatientsPage />} />
         <Route path="/patients/:id" element={<PatientFilePage />} />
         <Route path="/messages" element={<MessagesPage />} />
+        <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/team" element={<UsersPage />} />
         <Route path="/roles" element={<RolesPage />} />

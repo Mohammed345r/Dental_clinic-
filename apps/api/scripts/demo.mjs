@@ -40,6 +40,19 @@ const [karim, hala] = docs;
 
 const people = [['منى', 'عادل', '+201112223334', '1988-03-14'], ['أحمد', 'فتحي', '+201005556667', '1975-07-02'], ['نور', 'الهدى', '+201223334445', '1995-11-20'],
   ['عمر', 'حسن', '+201556667778', '2001-01-09'], ['ريم', 'خالد', '+201007778889', '1990-05-30'], ['محمود', 'سعيد', '+201118889990', '1968-09-12'], ['يوسف', 'عمرو', '+201009990001', '2016-04-18']];
+// Opening stock: a delivery into the central warehouse, part of it moved to this branch, two items left low.
+const items = await O('GET', '/clinic/inventory/items');
+const soon = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+const COST = { 'GLV-M': 3, 'ANES-CART': 18, 'NDL-SH': 2, 'COMP-A2': 320, BOND: 45, ETCH: 22, 'AMAL-CAP': 35, 'FILE-SET': 450,
+  'GP-PTS': 1.5, SEALER: 60, 'IMPR-ALG': 0.4, 'TEMP-CRN': 90, SUTURE: 40, GAUZE: 0.5, PROPHY: 6, FLUOR: 25, 'IMPL-FIX': 2600 };
+for (const [i, it] of items.entries()) {
+  const qty = Math.max(10, it.reorder_level * 3);
+  const exp = it.sku === 'BOND' ? soon : `${new Date().getFullYear() + 2}-06-30`;
+  await O('POST', '/clinic/inventory/receive', { item_id: it.id, place: 'central', qty, unit_cost: COST[it.sku] ?? 10, batch_no: `L${2400 + i}`, expires_on: exp });
+  const moveQty = ['COMP-A2', 'IMPL-FIX'].includes(it.sku) ? it.reorder_level - 1 : it.reorder_level * 2;
+  if (moveQty > 0) await O('POST', '/clinic/inventory/transfers', { item_id: it.id, from: 'central', to: br, qty: moveQty });
+}
+
 const pts = [];
 for (const [f, l, m, b] of people) pts.push(await O('POST', '/clinic/patients', { first_name: f, last_name: l, mobile: m, birth_date: b, locale: 'ar' }));
 const procs = await O('GET', '/clinic/procedures');

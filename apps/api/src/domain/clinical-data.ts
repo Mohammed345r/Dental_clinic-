@@ -60,3 +60,40 @@ export const CONSENT_TEMPLATES = [
     body_en: 'I agree to the dental examination and the treatment in my accepted plan.',
     body_ar: 'أوافق على الكشف وعلى العلاج اللي في خطتي المقبولة.' },
 ];
+
+/** Starter supplies a new clinic can stock (OPS-INV), and what common procedures use (FR-INV-02). */
+export const STARTER_ITEMS: { sku: string; ar: string; en: string; unit: string; reorder: number }[] = [
+  { sku: 'GLV-M', ar: 'جوانتي فحص مقاس M', en: 'Exam gloves, size M', unit: 'pair', reorder: 100 },
+  { sku: 'ANES-CART', ar: 'كارتريدج بنج (أرتيكين)', en: 'Anaesthetic cartridge (articaine)', unit: 'cartridge', reorder: 50 },
+  { sku: 'NDL-SH', ar: 'سن إبرة قصير', en: 'Short needle', unit: 'pcs', reorder: 50 },
+  { sku: 'COMP-A2', ar: 'حشو كومبوزيت A2', en: 'Composite A2 syringe', unit: 'syringe', reorder: 5 },
+  { sku: 'BOND', ar: 'مادة بوند', en: 'Bonding agent', unit: 'ml', reorder: 10 },
+  { sku: 'ETCH', ar: 'جل إتشنج', en: 'Etching gel', unit: 'ml', reorder: 10 },
+  { sku: 'AMAL-CAP', ar: 'كبسولة أملجم', en: 'Amalgam capsule', unit: 'capsule', reorder: 20 },
+  { sku: 'FILE-SET', ar: 'طقم فايلات عصب', en: 'Endodontic file set', unit: 'set', reorder: 5 },
+  { sku: 'GP-PTS', ar: 'أقماع جوتابركا', en: 'Gutta-percha points', unit: 'pcs', reorder: 60 },
+  { sku: 'SEALER', ar: 'سيلر عصب', en: 'Root canal sealer', unit: 'g', reorder: 10 },
+  { sku: 'IMPR-ALG', ar: 'مادة طبعة ألجينات', en: 'Alginate impression material', unit: 'g', reorder: 500 },
+  { sku: 'TEMP-CRN', ar: 'مادة طربوش مؤقت', en: 'Temporary crown material', unit: 'ml', reorder: 5 },
+  { sku: 'SUTURE', ar: 'خيط جراحي', en: 'Suture', unit: 'pcs', reorder: 10 },
+  { sku: 'GAUZE', ar: 'شاش معقم', en: 'Sterile gauze', unit: 'pcs', reorder: 100 },
+  { sku: 'PROPHY', ar: 'معجون تلميع', en: 'Prophy paste', unit: 'cup', reorder: 20 },
+  { sku: 'FLUOR', ar: 'فلورايد فارنيش', en: 'Fluoride varnish', unit: 'dose', reorder: 20 },
+  { sku: 'IMPL-FIX', ar: 'زرعة (فكسشر)', en: 'Implant fixture', unit: 'pcs', reorder: 2 },
+];
+
+export const STARTER_BOM: Record<string, [string, number][]> = {
+  EXAM: [['GLV-M', 1]],
+  SCALE: [['GLV-M', 1], ['PROPHY', 1]],
+  'FIL-COMP': [['GLV-M', 1], ['ANES-CART', 1], ['NDL-SH', 1], ['COMP-A2', 0.2], ['BOND', 0.1], ['ETCH', 0.1]],
+  'FIL-AMAL': [['GLV-M', 1], ['ANES-CART', 1], ['NDL-SH', 1], ['AMAL-CAP', 1]],
+  'RCT-ANT': [['GLV-M', 2], ['ANES-CART', 1], ['NDL-SH', 1], ['FILE-SET', 0.25], ['GP-PTS', 3], ['SEALER', 0.5]],
+  'RCT-MOL': [['GLV-M', 2], ['ANES-CART', 2], ['NDL-SH', 1], ['FILE-SET', 0.5], ['GP-PTS', 8], ['SEALER', 1]],
+  'CRN-PFM': [['GLV-M', 2], ['IMPR-ALG', 30]],
+  'CRN-ZR': [['GLV-M', 2], ['IMPR-ALG', 30]],
+  'CRN-TMP': [['GLV-M', 1], ['TEMP-CRN', 1]],
+  'EXT-S': [['GLV-M', 1], ['ANES-CART', 1], ['NDL-SH', 1], ['GAUZE', 4]],
+  'EXT-SURG': [['GLV-M', 2], ['ANES-CART', 2], ['NDL-SH', 1], ['GAUZE', 6], ['SUTURE', 1]],
+  IMPL: [['GLV-M', 2], ['ANES-CART', 2], ['NDL-SH', 1], ['GAUZE', 6], ['SUTURE', 1], ['IMPL-FIX', 1]],
+  'PED-FLUOR': [['GLV-M', 1], ['FLUOR', 1]],
+};
