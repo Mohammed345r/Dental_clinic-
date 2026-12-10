@@ -1,0 +1,102 @@
+# HOLOOL Dental: architecture and roadmap
+
+This is the technical baseline for the FRD in `docs/HOLOOL_Dental_FRD.pdf`. Requirement IDs (`FR-…`, `NFR-…`) refer to that document.
+
+## 1. Shape of the system
+
+```
+                 ┌────────────┐ ┌──────────────┐ ┌──────────────┐ ┌───────────────┐ ┌──────────────┐
+ front ends      │  Website   │ │ Admin console│ │ Clinic web   │ │ Patient mobile│ │ Partner      │
+                 │ (visitor)  │ │ (HOLOOL)     │ │ app (staff)  │ │ app           │ │ portal       │
+                 └─────┬──────┘ └──────┬───────┘ └──────┬───────┘ └──────┬────────┘ └──────┬───────┘
+                       │ /v1/public    │ /v1/admin      │ /v1/clinic     │ /v1/patient     │ /v1/partner
+                 ┌─────▼───────────────▼────────────────▼────────────────▼─────────────────▼───────┐
+ one back end    │  API (Fastify, TypeScript)                                                      │
+                 │  guards: session → subscription state → access rule (module ∩ role) → limits   │
+                 │  domain modules: catalog · packages · subscriptions · IAM · patients · …        │
+                 └─────┬──────────────────────────────┬──────────────────────────┬─────────────────┘
+                       │                              │                          │
+                 ┌─────▼──────┐               ┌───────▼───────┐          ┌───────▼────────┐
+                 │ PostgreSQL │               │ outbox → jobs │          │ AI services     │
+                 │ + RLS      │               │ (SMS, WhatsApp│          │ (X-ray, scribe, │
+                 │            │               │ email, push)  │          │ smile, models)  │
+                 └────────────┘               └───────────────┘          └────────────────┘
+```
+
+* **One multi-tenant back end** (FRD 2). Each front end has its own API prefix and its own guard: `public` (no session), `admin` (platform user), `clinic` (tenant user), and later `patient` and `partner`.
+* **Monorepo** (`pnpm` workspaces): `apps/api`, `apps/web` (clinic web app), `packages/design-system` (the HOLOOL tokens, fonts, icons and reference screens). The website, admin console, patient app and partner portal are added as `apps/*` in later phases.
+
+## 2. Tenancy and isolation (FR-TEN-01..05, NFR-06)
+
+* A **tenant** is one clinic or group (`tenants.kind = clinic`), or one outside lab or aligner company (`kind = partner`, FR-PKG-14).
+* Every tenant-owned row carries `tenant_id`. Isolation is enforced twice:
+  1. every query in the API filters by the tenant from the session, and
+  2. **PostgreSQL row-level security** (`FORCE ROW LEVEL SECURITY`) on every tenant table, keyed on the transaction-local setting `app.tenant_id`. `src/db/tx.ts` opens every request in a transaction with `withTenant`, `withPlatform` or `withPublic`. A query that forgets its filter still cannot see another tenant's rows, and an insert with another tenant's id is rejected. The tests cover both layers.
+* The API must connect as a **non-superuser** role, because superusers bypass RLS.
+* Branches (FR-TEN-02): users, roles per branch, and patient-to-branch links all carry the branch. A patient has **one file per tenant** that all of the tenant's branches share (FR-TEN-03).
+
+## 3. Packages, subscriptions, entitlements (FRD 3)
+
+| Concept | Table(s) | Notes |
+| --- | --- | --- |
+| Module catalog | `modules`, `module_dependencies` | Code, AR/EN name, status, `core`/`optional`/`addon`, audience, Admin-enabled pilots |
+| Package | `packages` → `package_versions` → `package_version_modules` | **Versioned**: an edit makes a new version. Subscribers stay on their version until renewal, or move at once when the Admin chooses "apply to current subscribers" (FR-PKG-10) |
+| Add-on | `addons`, `subscription_addons` | Either an extra module or an extra limit (FR-PKG-08) |
+| Coupon | `coupons` | (FR-PKG-09) |
+| Subscription | `subscriptions` | Lifecycle `trial → active → past_due → suspended → cancelled` (3.4), as a pure state machine in `src/domain/lifecycle.ts` run by `runLifecycle` |
+
+The package builder rejects a package that misses a core module, breaks a dependency, includes an add-on-only module or mixes audiences (`src/domain/package-rules.ts`).
+
+**Entitlements** = the modules of the subscribed package version ∪ the active module add-ons, minus Admin-enabled-only modules that the tenant has not been granted. **Limits** = the package limits plus the limit add-ons. When a limit is reached, only the action that exceeds it is blocked, with HTTP `402 limit_reached`, and the response lists the add-ons that raise it (FR-SUB-04).
+
+## 4. The access rule (FRD 2.3, 4)
+
+Every clinic request runs the guard in `src/http/guards.ts`:
+
+1. **Session.** The token names a session row, which must exist, not be revoked, and be active within the tenant's inactivity timeout (FR-SEC-02). Deactivating a user revokes their sessions at once (FR-USR-04).
+2. **Subscription state.** `cancelled` → no access; `suspended` → read-only (any non-GET request is refused).
+3. **Branch.** The `X-Branch-Id` header must be a branch where the user holds a role (FR-USR-02). Owners can use every branch.
+4. **Module.** The route's module must be in the user's **effective modules** = role modules ∩ entitlements. The Clinic Owner gets every entitlement (FR-ROLE-04).
+
+Everything is read from the database on each request, so permission changes apply on the next request (FR-PERM-05). Role grants are **stored as the owner set them** and intersected with the entitlements at request time. A downgrade therefore revokes a module from every role at once, and the grant comes back by itself when the module returns (FR-PERM-06).
+
+Responses tell the two failures apart: `module_not_subscribed` (the package lacks the module) and `module_not_granted` (the role lacks it).
+
+## 5. Audit (FR-ACC-04, FR-SEC-03, NFR-09, NFR-13)
+
+`audit_log` is written in the same transaction as the change it records: who, what, before, after, when, reason. It is append-only: RLS gives no update or delete rights, and a trigger rejects any update or delete. Every read of a patient file is logged. Owners search the log and export it as CSV. In production, also grant the API role only `INSERT, SELECT` on this table, and replicate it to write-once storage for the 5-year retention.
+
+## 6. Messages
+
+Outgoing messages (welcome, staff invite, package change, past-due notice) are written to `outbox` in the same transaction. A worker (not built yet) delivers them over email, SMS, WhatsApp and push, in the recipient's language (FR-LNG-02).
+
+## 7. Payments (FR-WEB-04)
+
+`src/services/payments.ts` defines one `PaymentProvider` interface. The provider is chosen by country: Paymob or Fawry for Egypt, HyperPay or Moyasar for KSA, Stripe or Checkout.com for the UAE and international. Only a development provider exists today: the payment token `fail` declines and anything else succeeds.
+
+## 8. Front end
+
+* The React clinic app (`apps/web`) uses the design-system tokens and icons directly. Arabic is RTL and the default; English is the mirrored LTR screen (FR-LNG-01). The user's language is saved on their profile.
+* The menu shows only modules the user can open. The server still enforces every check (2.3).
+* The role editor follows FR-PERM-01..04. It groups the catalog by domain with one switch per module. Locked modules show which package or add-on unlocks them, and a dependency must be confirmed before it is granted.
+
+## 9. Roadmap
+
+| Phase | Scope | FRD | Status |
+| --- | --- | --- | --- |
+| **0. Platform core** | Tenancy + RLS, module catalog, package builder, website sign-up and trial, subscription lifecycle, roles and module permissions, users and branches, limits and add-ons, audit, clinic app shell | 2, 3, 4, 13.4 (part), 13.5 (part) | **Done (this commit)** |
+| 0.1 Hardening | Two-factor (SMS, TOTP), password reset, rate limits, support impersonation with consent, trial reminders and demo data (FR-TRI-01..03), payment gateways and tax invoices including ZATCA, outbox worker, Admin console UI | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | Next |
+| 1. Clinical core | Scheduling, patient file and medical history, odontogram (`components/OdontogramImage`), treatment plans, billing, e-prescribing with AI safety checks, e-consent, reminders, online booking | 5.1, 5.5, 7.1, 8.1–8.3, 11.1, 12.1, 13.1, 13.7 | |
+| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | |
+| 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
+| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
+| 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
+| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
+
+## 10. Decisions to confirm with the business team
+
+1. **Pricing unit.** GTM-PRICE says "simple per-branch pricing". The seed treats package prices as per branch per cycle; the Admin's MRR column uses the same rule.
+2. **Trial end.** An unpaid trial goes to `past_due` (same 7-day grace period and banner), then `suspended`. The FRD's table does not say this explicitly.
+3. **Patient visibility across branches.** FR-USR-03 limits users to their branches' patients, while FR-TEN-03 shares one file across branches. Implemented: a patient appears in a branch once registered or seen there (`patient_branches`), and the file itself is shared.
+4. **User-management module.** It is a module (`PLT-IAM`), so a Branch Manager can be granted it (FR-USR-01). Non-owners can assign roles only inside their own branches and never the owner role.
+5. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.

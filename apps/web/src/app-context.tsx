@@ -1,0 +1,89 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { api, ApiError, session } from './api';
+import { translate, type Key, type Locale } from './i18n';
+
+export interface Me {
+  user: { id: string; name: string; email: string | null; locale: Locale; is_owner: boolean };
+  tenant: { id: string; name: string; kind: 'clinic' | 'partner' };
+  subscription: { state: string; access: string; trial_ends_at: string | null; current_period_end: string; past_due_since: string | null; grace_days: number; name_ar: string; name_en: string };
+  branch: { id: string; name: string };
+  branches: { id: string; name: string }[];
+  modules: string[];
+}
+
+interface Ctx {
+  me: Me | null;
+  locale: Locale;
+  t: (k: Key) => string;
+  /** Pick the Arabic or English field of a bilingual record. */
+  pick: (o: { name_ar?: string; name_en?: string } | null | undefined) => string;
+  can: (module: string) => boolean;
+  setLocale: (l: Locale) => void;
+  setBranch: (id: string) => void;
+  reload: () => Promise<void>;
+  signOut: () => void;
+  toast: (msg: string, err?: boolean) => void;
+  fail: (e: unknown) => void;
+}
+
+const AppCtx = createContext<Ctx>(null as unknown as Ctx);
+export const useApp = () => useContext(AppCtx);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(!!session.token);
+  const [locale, setLocaleState] = useState<Locale>((localStorage.getItem('holool.locale') as Locale) ?? 'ar');
+  const [toastMsg, setToast] = useState<{ msg: string; err: boolean } | null>(null);
+  const [, bump] = useState(0);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+    localStorage.setItem('holool.locale', locale);
+  }, [locale]);
+
+  const reload = useCallback(async () => {
+    if (!session.token) { setMe(null); setLoading(false); return; }
+    try {
+      const m = await api<Me>('/clinic/me');
+      if (session.branch !== m.branch.id) session.setBranch(m.branch.id);
+      setMe(m);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'no_branch_access') { session.setBranch(null); return reload(); }
+      setMe(null);
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => {
+    const out = () => { setMe(null); bump((x) => x + 1); };
+    window.addEventListener('holool:signed-out', out);
+    return () => window.removeEventListener('holool:signed-out', out);
+  }, []);
+
+  const t = translate(locale);
+  const toast = useCallback((msg: string, err = false) => {
+    setToast({ msg, err });
+    setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const ctx: Ctx = {
+    me, locale, t,
+    pick: (o) => (o ? (locale === 'ar' ? o.name_ar : o.name_en) ?? '' : ''),
+    can: (m) => !!me?.modules.includes(m),
+    setLocale: (l) => { setLocaleState(l); if (me) api('/clinic/me', { method: 'PATCH', body: { locale: l } }).catch(() => {}); },
+    setBranch: (id) => { session.setBranch(id); reload(); },
+    reload,
+    signOut: () => { api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); session.setToken(null); session.setBranch(null); setMe(null); },
+    toast,
+    fail: (e) => toast(e instanceof ApiError ? e.message : t('error'), true),
+  };
+
+  if (loading) return null;
+  return (
+    <AppCtx.Provider value={ctx}>
+      {children}
+      {toastMsg && <div className={`toast ${toastMsg.err ? 'err' : ''}`} role="status">{toastMsg.msg}</div>}
+    </AppCtx.Provider>
+  );
+}

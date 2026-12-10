@@ -103,7 +103,8 @@ export async function clinicRoutes(app: FastifyInstance) {
            coalesce(array_agg(rm.module_code ORDER BY rm.module_code) FILTER (WHERE rm.module_code IS NOT NULL), '{}') AS modules,
            (SELECT count(DISTINCT user_id) FROM user_branch_roles WHERE role_id = r.id)::int AS users
       FROM roles r LEFT JOIN role_modules rm ON rm.role_id = r.id
-     GROUP BY r.id ORDER BY r.is_owner DESC, r.created_at`)).rows.map((r) => (r.is_owner ? { ...r, modules: null } : r))));
+     GROUP BY r.id
+     ORDER BY r.is_owner DESC, (SELECT sort_order FROM role_templates rt WHERE rt.key = r.template_key) NULLS LAST, r.created_at, r.name_en`)).rows.map((r) => (r.is_owner ? { ...r, modules: null } : r))));
 
   app.post('/roles', clinic({ module: IAM, ownerOnly: true }, async (db, ctx, req, reply) => {
     const b = roleBody.parse(req.body);
