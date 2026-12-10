@@ -1,0 +1,29 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0"><!-- @dsCard height=320 -->
+<link rel="stylesheet" href="../../tokens.css">
+<style>
+  html, body { margin: 0; background: var(--surface-100); }
+  .cover { position: relative; width: 960px; height: 320px; overflow: hidden; background: var(--surface-100); font-family: var(--font-sans); }
+  .cover > svg { position: absolute; inset: 0; }
+  .b-brand { fill: var(--brand); } .b-ink { fill: var(--primary); } .b-sky { fill: var(--surface-200); }
+  .r-xl { rx: var(--radius-xl); } .r-lg { rx: var(--radius-lg); }
+  .tooth { fill: var(--surface-000); rx: var(--radius-sm); } .tooth.k { fill: var(--primary); }
+  .text { position: absolute; left: 40px; bottom: 32px; max-width: 440px; direction: ltr; }
+  .name { margin: 0; font-size: 88px; line-height: .95; font-weight: 700; color: var(--ink); letter-spacing: -2.5px; }
+  .tag { margin: 16px 0 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+</style>
+<div class="cover" data-theme="light">
+  <svg width="960" height="320" viewBox="0 0 960 320" aria-hidden="true">
+    <!--
+      blocks: brand 296x288 (radius-xl) · primary 136x136 (radius-lg) · surface-200 136x136 (radius-lg), gaps space-4 (16px)
+      arrangement: one large light-blue card with two stacked small cards, all right of x=480, like the website's photo collage
+      pattern: literal motif. The upper dental arch, 16 tooth tiles on a half-ellipse; one tooth in primary blue marks the tooth being treated
+      steps/radii: gaps space-4, tooth corners radius-sm, cards radius-lg and radius-xl
+    -->
+    <rect class="b-brand r-xl" x="496" y="16" width="296" height="288"/>
+    <rect class="b-ink r-lg" x="808" y="16" width="136" height="136"/>
+    <rect class="b-sky r-lg" x="808" y="168" width="136" height="136"/>
+    <g transform="translate(497 62) scale(0.82)"><rect class="tooth " x="-10.5" y="-14.0" width="21.0" height="28.0" rx="6.0" transform="translate(42.6 184.9) rotate(-85.3)"/><rect class="tooth " x="-11.5" y="-14.0" width="23.0" height="28.0" rx="6.0" transform="translate(48.1 153.0) rotate(-75.1)"/><rect class="tooth " x="-11.5" y="-14.0" width="23.0" height="28.0" rx="6.0" transform="translate(59.6 121.8) rotate(-64.2)"/><rect class="tooth " x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(75.8 95.1) rotate(-53.2)"/><rect class="tooth " x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(93.7 75.1) rotate(-42.9)"/><rect class="tooth " x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(115.4 58.6) rotate(-31.5)"/><rect class="tooth " x="-7.5" y="-12.5" width="15.0" height="25.0" rx="6.0" transform="translate(138.4 47.4) rotate(-20.1)"/><rect class="tooth " x="-9.5" y="-12.5" width="19.0" height="25.0" rx="6.0" transform="translate(164.9 41.0) rotate(-7.3)"/><rect class="tooth " x="-9.5" y="-12.5" width="19.0" height="25.0" rx="6.0" transform="translate(195.1 41.0) rotate(7.3)"/><rect class="tooth " x="-7.5" y="-12.5" width="15.0" height="25.0" rx="6.0" transform="translate(221.6 47.4) rotate(20.1)"/><rect class="tooth " x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(244.6 58.6) rotate(31.5)"/><rect class="tooth k" x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(266.3 75.1) rotate(42.9)"/><rect class="tooth " x="-8.5" y="-12.5" width="17.0" height="25.0" rx="6.0" transform="translate(284.2 95.1) rotate(53.2)"/><rect class="tooth " x="-11.5" y="-14.0" width="23.0" height="28.0" rx="6.0" transform="translate(300.4 121.8) rotate(64.2)"/><rect class="tooth " x="-11.5" y="-14.0" width="23.0" height="28.0" rx="6.0" transform="translate(311.9 153.0) rotate(75.1)"/><rect class="tooth " x="-10.5" y="-14.0" width="21.0" height="28.0" rx="6.0" transform="translate(317.4 184.9) rotate(85.3)"/></g>
+  </svg>
+  <div class="text"><h1 class="name">HOLOOL<br>Dental</h1><p class="tag">One system for the whole dental clinic.</p></div>
+</div>
+</body></html>

@@ -1,0 +1,717 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../tokens.css"></head><body style="margin:0"><!-- @dsCard group="Examples" height=1280 width=1440 subtitle="English: Clinic web app: tooth chart on a real jaw image" -->
+<style>
+/* HOLOOL Dental — shared UI styles. Load after tokens.css. Every value comes from a token. */
+.hd, .hd * { box-sizing: border-box; }
+.hd { font-family: var(--font-sans); font-size: 15px; line-height: 26px; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.hd svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hd svg.i.sm { width: 16px; height: 16px; }
+.hd svg.i.lg { width: 24px; height: 24px; }
+.hd [dir="ltr"] { unicode-bidi: isolate; }
+
+/* Logo: the mark is inline so it can sit on any surface */
+.logo { display: inline-flex; align-items: center; gap: 8px; font-size: 19px; line-height: 1; color: var(--ink); direction: ltr; }
+.logo svg { width: 30px; height: 30px; flex: none; }
+.logo span { font-family: "Inter", var(--font-sans); font-weight: 700; }
+.hd svg.i.fill { fill: currentColor; stroke: none; }
+.logo b { font-weight: 700; } .logo span { font-weight: 400; }
+.logo.on-ink { color: var(--on-ink); }
+
+/* Buttons: always pills */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 44px; padding: 0 20px; border-radius: var(--radius-full); border: 1.5px solid transparent; font: 600 14px/1 var(--font-sans); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.btn-ink { background: var(--primary); color: var(--on-ink); }
+.btn-brand { background: var(--surface-000); color: var(--primary); }
+.btn-outline { background: var(--surface-000); color: var(--ink); border-color: var(--line); }
+.btn-white { background: var(--surface-000); color: var(--ink); border: 1px solid var(--line); }
+.btn-on-ink { background: transparent; color: var(--on-ink); border-color: var(--on-ink-muted); }
+.btn-danger { background: var(--danger); color: var(--on-ink); }
+.btn-lg { height: 56px; padding: 0 28px; font-size: 16px; }
+.btn-sm { height: 36px; padding: 0 14px; font-size: 13px; }
+.btn-icon { width: 44px; padding: 0; } .btn-icon.btn-sm { width: 36px; }
+.btn:focus-visible, .field:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.it { width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--brand); color: var(--primary); display: grid; place-items: center; flex: none; }
+
+/* Fields */
+.field { display: flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 16px; border-radius: var(--radius-sm); background: var(--surface-000); color: var(--ink-muted); font-size: 14px; border: 1px solid var(--line); }
+.field.outlined { border-color: var(--line-strong); border-radius: var(--radius-md); }
+
+/* Cards: white with a light grey border and a soft shadow, as in the kit */
+.hd .ic svg.i { color: var(--primary); }
+.card { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-card); border-radius: var(--radius-lg); padding: var(--space-5); }
+.card.mint { background: var(--brand); border-color: transparent; box-shadow: none; }
+.card.dark { background: var(--primary); color: var(--on-ink); border-color: transparent; box-shadow: none; }
+.card.flat { box-shadow: none; }
+.card-t { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
+.muted { color: var(--ink-muted); }
+.card.dark .muted { color: var(--on-ink-muted); }
+.fig { font-size: 40px; line-height: 48px; font-weight: 700; letter-spacing: -0.8px; }
+.link { color: var(--primary); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Chips: a word, sometimes a dot */
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--radius-full); font: 500 12px/1 var(--font-sans); white-space: nowrap; background: var(--surface-200); color: var(--ink); }
+.chip.dot::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: currentColor; }
+.chip-mint { background: var(--success-tint); color: var(--success); }
+.chip-blue { background: var(--brand); color: var(--brand-strong); }
+.chip-sky { background: var(--sky-tint); color: var(--sky); }
+.chip-violet { background: var(--violet-tint); color: var(--violet); }
+.chip-warning { background: var(--warning-tint); color: var(--warning); }
+.chip-danger { background: var(--danger-tint); color: var(--danger); }
+.chip-ink { background: var(--primary); color: var(--on-ink); }
+.chip-white { background: var(--surface-000); color: var(--ink); border: 1px solid var(--line); }
+
+/* Avatars: a photo when there is one, initials on ink when not */
+.av { width: 40px; height: 40px; border-radius: var(--radius-full); display: inline-grid; place-items: center; flex: none; font: 600 14px/1 var(--font-sans); background: var(--brand); color: var(--brand-strong); object-fit: cover; }
+.av.sm { width: 32px; height: 32px; font-size: 12px; }
+.av.lg { width: 52px; height: 52px; font-size: 17px; }
+.av.light { background: var(--surface-200); color: var(--ink); }
+.av.mint { background: var(--primary); color: var(--on-ink); }
+
+/* Segmented control */
+.seg { display: inline-flex; padding: 4px; background: var(--surface-200); border-radius: var(--radius-full); }
+.seg span { padding: 6px 16px; border-radius: var(--radius-full); font-size: 13px; line-height: 20px; color: var(--ink-muted); font-weight: 500; text-align: center; white-space: nowrap; }
+.seg span.on { background: var(--surface-000); color: var(--ink); box-shadow: var(--shadow-card); font-weight: 600; }
+
+/* Rows separated by hairlines */
+.rows > * { display: flex; align-items: center; gap: var(--space-3); padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rows > *:last-child { border-bottom: 0; }
+.grow { flex: 1; min-width: 0; }
+
+/* Tooth chart (odontogram): teeth sit on the real arch, numbered in FDI */
+.odo { display: block; width: 100%; height: auto; }
+.odo .t { fill: var(--surface-000); stroke: var(--line-strong); stroke-width: 1.5; }
+.odo .t.ok { fill: var(--success-tint); stroke: var(--success); }
+.odo .t.plan { fill: var(--brand); stroke: var(--primary); }
+.odo .t.need { fill: var(--danger-tint); stroke: var(--danger); }
+.odo .t.gone { fill: none; stroke-dasharray: 3 3; }
+.odo .t.now { fill: var(--primary); stroke: var(--primary); }
+.odo text { font: 500 9px var(--font-sans); fill: var(--ink-muted); text-anchor: middle; dominant-baseline: central; }
+.odo.bare .t { stroke: none; }
+  html, body { margin: 0; background: var(--surface-200); }
+  .o3 { width: 1440px; min-height: 960px; background: var(--surface-200); padding: 20px 28px; display: grid; grid-template-columns: 380px 1fr; grid-template-rows: auto 1fr auto; gap: 16px 20px; }
+  .o3 [hidden] { display: none !important; }
+  /* header */
+  .hdr { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
+  .hdr .who { display: flex; align-items: center; gap: 12px; }
+  .hdr .who b { display: block; font-size: 16px; line-height: 24px; }
+  .hdr .who span, .hdr .visit span { font-size: 13px; line-height: 20px; color: var(--ink-muted); }
+  .hdr .sep { width: 1px; height: 36px; background: var(--line); }
+  .hdr .visit { display: flex; align-items: center; gap: 10px; }
+  .hdr .visit b { display: block; font-size: 15px; line-height: 22px; }
+  .hdr .ttl { margin-inline-start: auto; text-align: end; }
+  .hdr h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; }
+  .hdr .ttl span { font-size: 13px; color: var(--ink-muted); }
+  .dev { font: 600 11px/1 var(--font-sans); padding: 6px 10px; border-radius: var(--radius-full); background: var(--warning-tint); color: var(--warning); }
+  /* stage */
+  .stage { position: relative; padding: 0; overflow: hidden; min-height: 640px; background: radial-gradient(ellipse at 50% 45%, var(--surface-000) 0%, var(--brand-tint) 100%); }
+  .stage { background: var(--surface-000); }
+  .vp { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; outline: none; }
+  .vp:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); border-radius: inherit; }
+  .vp.drag { cursor: grabbing; }
+  .pz { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+  .pz.anim { transition: transform .28s cubic-bezier(.2,.7,.2,1); }
+  @media (prefers-reduced-motion: reduce) { .pz.anim { transition: none; } }
+  .jaw { display: block; user-select: none; -webkit-user-select: none; }
+  .jaw image { pointer-events: none; }
+  .jaw .t { cursor: pointer; }
+  .jaw .t .ol { fill: transparent; stroke: transparent; stroke-width: 1.5; transition: stroke .15s; }
+  .jaw .t:hover .ol { stroke: var(--primary); stroke-opacity: .55; }
+  .jaw .t .glow { fill: none; stroke: transparent; stroke-width: 7; }
+  .jaw .t.sel .glow { stroke: #60a5fa; stroke-opacity: .9; }
+  .jaw .t.sel .ol { stroke: var(--primary); stroke-width: 2.5; stroke-opacity: 1; }
+  .jaw .t.dim { opacity: .3; pointer-events: none; }
+  .jaw .veil { opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .jaw .veil.on { opacity: .7; }
+  .jaw .whole { fill: transparent; pointer-events: none; }
+  .jaw .fx * { pointer-events: none; }
+  .jaw .s-filling.a { fill: #808a96; mix-blend-mode: color; filter: url(#f-soft); }
+  .jaw .s-filling.b { fill: #b4bcc6; mix-blend-mode: multiply; stroke: #5b6472; stroke-opacity: .5; stroke-width: 1; stroke-linejoin: round; filter: url(#f-soft); }
+  .jaw .s-cosmetic { fill: #f472b6; opacity: .55; mix-blend-mode: multiply; }
+  .jaw .pick { fill: #3b82f6; fill-opacity: .28; stroke: var(--primary); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  .jaw [data-st="crown"] .whole { fill: #d9a441; mix-blend-mode: multiply; opacity: .95; }
+  .jaw [data-st="temp"] .whole { fill: #9aa6b6; mix-blend-mode: multiply; opacity: .8; }
+  .jaw [data-st="rct"] .whole { fill: var(--violet); mix-blend-mode: multiply; opacity: .22; }
+  .jaw [data-st="rct"] .ol { stroke: var(--violet); stroke-dasharray: 4 3; stroke-width: 2; }
+  .jaw .canal { fill: var(--violet); fill-opacity: .55; stroke: #fff; stroke-width: 1; }
+  .jaw [data-st="extracted"] .whole { fill: url(#g-gum); opacity: .94; }
+  .jaw [data-st="extracted"] .ol { stroke: var(--danger); stroke-dasharray: 4 3; stroke-width: 1.5; }
+  .jaw .x { stroke: var(--danger); stroke-width: 3.5; stroke-linecap: round; fill: none; }
+  .jaw .lb rect { fill: transparent; }
+  .jaw .lb text { font: 600 13px var(--font-sans); fill: var(--ink-muted); text-anchor: middle; }
+  .jaw .t.sel .lb rect { fill: var(--primary); }
+  .jaw .t.sel .lb text { fill: var(--on-ink); font-weight: 700; }
+  .jaw [data-st="extracted"] .lb text { fill: var(--danger); }
+  .jaws { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3; }
+  .jaws .seg span { cursor: pointer; padding: 8px 18px; }
+  .jaws .seg span.on { background: var(--primary); color: var(--on-ink); box-shadow: none; }
+  .tools { position: absolute; inset-inline-end: 16px; top: 16px; z-index: 3; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--radius-lg); background: var(--surface-000); border: 1px solid var(--line); box-shadow: var(--shadow-card); }
+  .tools .pad { display: grid; grid-template-columns: repeat(3, 40px); gap: 2px; }
+  .tools .zm { display: flex; justify-content: center; gap: 4px; }
+  .tools button { width: 40px; height: 40px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer; font: 600 11px/1 var(--font-sans); }
+  .tools button:hover { background: var(--brand); color: var(--brand-strong); }
+  .tools button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .tools hr { border: 0; border-top: 1px solid var(--line); margin: 2px 6px; }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 4; font-size: 14px; color: var(--ink-muted); }
+  .hint { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 3; font-size: 12px; line-height: 18px; color: var(--ink-muted); background: var(--surface-000); border: 1px solid var(--line); border-radius: var(--radius-full); padding: 6px 14px; white-space: nowrap; }
+  /* side panel */
+  .side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .side .card { padding: 18px; }
+  .ph { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .ph h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 700; flex: 1; }
+  .tsel { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .tsel .num { font-size: 40px; line-height: 44px; font-weight: 700; letter-spacing: -1px; min-width: 64px; }
+  .tsel .nm { font-size: 13px; line-height: 20px; color: var(--ink-muted); }
+  .tsel .nm b { display: block; font-size: 15px; color: var(--ink); }
+  .tsel select { margin-inline-start: auto; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 8px; font: 500 13px var(--font-sans); color: var(--ink); background: var(--surface-000); }
+  .sub { font-size: 13px; font-weight: 600; margin: 4px 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  .sub button { border: 0; background: none; color: var(--primary); font: 600 12px var(--font-sans); cursor: pointer; padding: 0; }
+  .surfs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 14px; }
+  .surf { border: 1px solid var(--line); background: var(--surface-000); border-radius: var(--radius-md); padding: 8px 2px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; font: 600 12px/1.2 var(--font-sans); color: var(--ink); text-align: center; position: relative; }
+  .surf small { font-weight: 400; font-size: 10px; color: var(--ink-muted); }
+  .surf svg { width: 26px; height: 26px; }
+  .surf svg .f { fill: var(--enamel); stroke: var(--line-strong); stroke-width: 1.2; }
+  .surf svg .a { fill: var(--primary); }
+  .surf .dot { position: absolute; top: 5px; inset-inline-end: 5px; width: 8px; height: 8px; border-radius: 50%; }
+  .surf[aria-pressed="true"] { border: 2px solid var(--primary); background: var(--brand); padding: 7px 1px 5px; }
+  .surf:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .surf:disabled { opacity: .45; cursor: not-allowed; }
+  .sts { display: flex; flex-direction: column; gap: 2px; }
+  .st { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px; border-radius: var(--radius-md); cursor: pointer; font-size: 14px; font-weight: 500; border: 0; background: transparent; color: var(--ink); text-align: start; width: 100%; }
+  .st:hover { background: var(--surface-200); }
+  .st:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .st.on { background: var(--brand); color: var(--brand-strong); font-weight: 700; }
+  .st .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+  .st .scope { margin-inline-start: auto; font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+  .st:disabled { opacity: .45; cursor: not-allowed; }
+  .what { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-200); font-size: 12px; line-height: 19px; color: var(--ink-muted); }
+  .what b { color: var(--ink); }
+  .tnote { width: 100%; margin-top: 10px; min-height: 56px; resize: vertical; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; font: 400 13px/1.5 var(--font-sans); color: var(--ink); background: var(--surface-000); box-sizing: border-box; }
+  .tnote:focus-visible, .gnote:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent; }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 13px; line-height: 20px; }
+  .legend span { display: flex; align-items: center; gap: 8px; }
+  .legend i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+  .legend .sc { color: var(--ink-muted); font-size: 11px; }
+  /* bottom bar */
+  .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+  .notes { flex: 1; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; padding-inline: 16px 8px; }
+  .notes label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .gnote { flex: 1; height: 40px; border: 1px solid var(--line); border-radius: var(--radius-full); padding: 0 16px; font: 400 14px var(--font-sans); color: var(--ink); background: var(--surface-200); }
+  .logw { position: relative; }
+  .log { position: absolute; bottom: 52px; inset-inline-start: 0; width: 360px; max-height: 280px; overflow: auto; z-index: 5; padding: 12px 14px; }
+  .log h3 { margin: 0 0 8px; font-size: 14px; }
+  .log ol { margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 18px; color: var(--ink-muted); }
+  .log li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .log li b { color: var(--ink); }
+  .log .empty { font-size: 12px; color: var(--ink-muted); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .toast { position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%); z-index: 10; padding: 12px 18px; border-radius: var(--radius-full); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-float); display: flex; align-items: center; gap: 8px; }
+  .toast.ok { background: var(--success-tint); color: var(--success); }
+  .toast.err { background: var(--danger-tint); color: var(--danger); }
+  .printout { display: none; }
+  /* small screens: chart first, panels become a bottom sheet */
+  @media (max-width: 900px) {
+    .o3 { width: auto; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); padding: 12px; }
+    .hdr, .bar, .stage { min-width: 0; } .hdr .visit, .hdr .who { min-width: 0; }
+    .hdr { flex-wrap: wrap; } .hdr .ttl { order: -1; width: 100%; text-align: start; }
+    .stage { min-height: 62vh; }
+    .tools { top: auto; bottom: 12px; flex-direction: row; align-items: center; padding: 4px; }
+    .tools .pad { grid-template-columns: repeat(3, 34px); }
+    .tools button { width: 34px; height: 34px; }
+    .tools hr { border-top: 0; border-inline-start: 1px solid var(--line); margin: 6px 2px; align-self: stretch; }
+    .tools .zm { flex-direction: column; }
+    .hint { display: none; }
+    .side { position: fixed; inset-inline: 0; bottom: 0; z-index: 8; max-height: 70vh; overflow: auto; background: var(--surface-000); border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--shadow-float); padding: 8px 12px 16px; transition: transform .25s; }
+    .side.closed { transform: translateY(calc(100% - 56px)); }
+    .grab { display: block !important; width: 48px; height: 5px; border-radius: 3px; background: var(--line-strong); margin: 4px auto 10px; border: 0; cursor: pointer; }
+    .bar { flex-wrap: wrap; padding-bottom: 72px; }
+  }
+  .grab { display: none; }
+  @media print {
+    @page { size: A4 landscape; margin: 12mm; }
+    .o3 { display: block; width: auto; background: #fff; padding: 0; }
+    .stage, .side, .bar, .tools, .dev, .toast, .back { display: none !important; }
+    .hdr { box-shadow: none; border: 0; padding: 0 0 12px; }
+    .printout { display: block; }
+    .printout svg { display: block; width: 100%; max-height: 120mm; }
+    .printout table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+    .printout td, .printout th { border: 1px solid #d1d5db; padding: 4px 6px; text-align: start; }
+  }
+
+  .st .ti { width: 36px; height: 36px; flex: none; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(17,24,39,.12)); }
+  .st .stl { display: flex; flex-direction: column; line-height: 18px; }
+  .st .stl small { font-size: 11px; font-weight: 500; color: var(--ink-muted); }
+  .st .rd { margin-inline-start: auto; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-strong); box-sizing: border-box; flex: none; background: var(--surface-000); }
+  .st.on .rd { border: 6px solid var(--primary); }
+  .sts { gap: 0; }
+  .st + .st { border-top: 1px solid var(--line); border-radius: 0; }
+  .st.on, .st.on + .st { border-top-color: transparent; }
+  .st.on { border-radius: var(--radius-md); }
+  .legend img { width: 24px; height: 24px; object-fit: contain; flex: none; }
+  @media (max-width: 900px) { .o3 > * { min-width: 0; max-width: 100%; } }
+</style>
+<div id="o3" class="hd o3" dir="ltr" lang="en"></div>
+<script type="module">
+/* ------------------------------------------------------------------
+   HOLOOL Dental — tooth chart on a real jaw image (design-system example)
+   Occlusal view of both arches, 28 teeth (no third molars). The image
+   pans and zooms only. Statuses are drawn over each traced tooth.
+------------------------------------------------------------------ */
+const root = document.getElementById('o3');
+const LANG = root.getAttribute('lang') === 'en' ? 'en' : 'ar';
+const T = {
+  ar: {
+    title: 'مخطط الأسنان', sub: 'Odontogram', record: 'ملف رقم', lastVisit: 'آخر زيارة', dev: 'بيانات تجريبية للتطوير',
+    upper: 'الفك العلوي', lower: 'الفك السفلي', both: 'الاتنين', loading: 'بنجهّز الصورة…',
+    credit: 'النموذج: BodyParts3D © DBCLS، رخصة CC BY-SA 2.1 JP، معدّل من OrganUI', noModel: 'ضروس العقل مش ظاهرة في الصورة، بس تقدر تسجّل حالتها من هنا.', modelErr: 'الصورة ما اتحمّلتش. تقدر تكمّل من اللوحة الجانبية.',
+    hint: 'اسحب الصورة علشان تحركها، ودوس على أي سن',
+    up: 'حرّك لفوق', down: 'حرّك لتحت', left: 'حرّك شمال', right: 'حرّك يمين', zin: 'كبّر', zout: 'صغّر', reset: 'رجّع الصورة لمكانها', back: 'رجوع',
+    details: 'تفاصيل السن', tooth: 'السن', pick: 'اختار سن', surfaces: 'الأسطح', clearS: 'شيل التحديد',
+    status: 'الحالة', notePh: 'ملاحظة على السن ده…', legend: 'مفتاح الألوان',
+    whole: 'السن كله', perSurface: 'لكل سطح',
+    willSurf: (n, list) => `الحشوة أو الترميم اللي هتختاره هيتسجّل على <b>${list}</b> في سن <b>${n}</b>. خلع وتاج وعلاج عصب بيتسجّلوا على السن كله.`,
+    willAll: (n) => `مفيش سطح مختار: الحشوة أو الترميم هيتسجّل على كل أسطح سن <b>${n}</b>. دوس على سطح من فوق، أو دوس تاني على السن في الصورة علشان تحدد السطح.`,
+    willTooth: (s, n) => `السن <b>${n}</b> متسجّل عليه <b>${s}</b> كله. اختار «سليم» علشان تشيله وتسجّل على الأسطح.`,
+    gnotes: 'ملاحظات عامة', gnotePh: 'اكتب ملاحظة عامة على الملف…', log: 'سجل التعديلات', logEmpty: 'مفيش تعديلات لسه.',
+    print: 'طباعة', resetAll: 'رجّع آخر حفظ', save: 'احفظ التعديلات', saving: 'بنحفظ…', saved: 'اتحفظت التعديلات', saveErr: 'الحفظ ما نجحش. جرّب تاني.',
+    noChanges: 'مفيش تعديلات تتحفظ', confirmReset: 'هترجع لآخر نسخة محفوظة وكل التعديلات اللي ما اتحفظتش هتضيع. تكمّل؟', resetDone: 'رجعنا لآخر نسخة محفوظة',
+    changed: (n, what) => `سن ${n}: ${what}`, allS: 'كل الأسطح', fdi: 'رقم FDI', st: 'الحالة', sf: 'الأسطح', nt: 'ملاحظة',
+    names: { 1: 'ثنية', 2: 'رباعية', 3: 'ناب', 4: 'ضاحك أول', 5: 'ضاحك تاني', 6: 'ضرس أول', 7: 'ضرس تاني', 8: 'ضرس العقل' },
+    q: { 1: 'فوق يمين', 2: 'فوق شمال', 3: 'تحت شمال', 4: 'تحت يمين' },
+    S: { O: ['إطباقي', 'Occlusal'], M: ['أنسي', 'Mesial'], D: ['وحشي', 'Distal'], B: ['دهليزي', 'Buccal'], L: ['لساني', 'Lingual'], P: ['حنكي', 'Palatal'], I: ['قاطع', 'Incisal'] },
+    ST: { healthy: 'سليم', filling: 'حشوة', rct: 'علاج عصب', extracted: 'خلع', crown: 'تاج', temp: 'تاج مؤقت', cosmetic: 'ترميم تجميلي' },
+  },
+  en: {
+    title: 'Tooth chart', sub: 'Odontogram', record: 'Record', lastVisit: 'Last visit', dev: 'Sample data for development',
+    upper: 'Upper jaw', lower: 'Lower jaw', both: 'Both', loading: 'Loading the image…',
+    credit: 'Model: BodyParts3D © DBCLS, CC BY-SA 2.1 JP, adapted by OrganUI', noModel: 'Third molars are not shown in the image, but you can record their status here.', modelErr: 'The image did not load. You can keep working from the side panel.',
+    hint: 'Drag the image to move it, tap any tooth',
+    up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', zin: 'Zoom in', zout: 'Zoom out', reset: 'Reset position', back: 'Back',
+    details: 'Tooth details', tooth: 'Tooth', pick: 'Pick a tooth', surfaces: 'Surfaces', clearS: 'Clear',
+    status: 'Status', notePh: 'Note on this tooth…', legend: 'Colour key',
+    whole: 'Whole tooth', perSurface: 'Per surface',
+    willSurf: (n, list) => `A filling or restoration you pick is recorded on <b>${list}</b> of tooth <b>${n}</b>. Extraction, crowns and root canals apply to the whole tooth.`,
+    willAll: (n) => `No surface picked: a filling or restoration is recorded on every surface of tooth <b>${n}</b>. Tap a surface above, or tap the tooth again in the image, to narrow it.`,
+    willTooth: (s, n) => `Tooth <b>${n}</b> is recorded as <b>${s}</b> as a whole. Pick Healthy to clear it and record per surface.`,
+    gnotes: 'General notes', gnotePh: 'Write a general note on this record…', log: 'Change log', logEmpty: 'No changes yet.',
+    print: 'Print', resetAll: 'Revert to saved', save: 'Save changes', saving: 'Saving…', saved: 'Changes saved', saveErr: 'Saving failed. Try again.',
+    noChanges: 'Nothing to save', confirmReset: 'This goes back to the last saved version and drops unsaved changes. Continue?', resetDone: 'Back to the last saved version',
+    changed: (n, what) => `Tooth ${n}: ${what}`, allS: 'all surfaces', fdi: 'FDI', st: 'Status', sf: 'Surfaces', nt: 'Note',
+    names: { 1: 'Central incisor', 2: 'Lateral incisor', 3: 'Canine', 4: 'First premolar', 5: 'Second premolar', 6: 'First molar', 7: 'Second molar', 8: 'Wisdom tooth' },
+    q: { 1: 'upper right', 2: 'upper left', 3: 'lower left', 4: 'lower right' },
+    S: { O: ['إطباقي', 'Occlusal'], M: ['أنسي', 'Mesial'], D: ['وحشي', 'Distal'], B: ['دهليزي', 'Buccal'], L: ['لساني', 'Lingual'], P: ['حنكي', 'Palatal'], I: ['قاطع', 'Incisal'] },
+    ST: { healthy: 'Healthy', filling: 'Filling', rct: 'Root canal', extracted: 'Extracted', crown: 'Crown', temp: 'Temporary crown', cosmetic: 'Cosmetic restoration' },
+  },
+}[LANG];
+
+/* ---------------- statuses ---------------- */
+// scope 'surface' = recorded per surface; 'tooth' = recorded on the whole tooth
+const STATUSES = [
+  { id: 'healthy', scope: 'both', token: '--line-strong' },
+  { id: 'filling', scope: 'surface', token: '--sky' },
+  { id: 'cosmetic', scope: 'surface', token: '--cosmetic' },
+  { id: 'rct', scope: 'tooth', token: '--violet' },
+  { id: 'crown', scope: 'tooth', token: '--warning' },
+  { id: 'temp', scope: 'tooth', token: '--temp' },
+  { id: 'extracted', scope: 'tooth', token: '--danger' },
+];
+const SURF = ['O', 'M', 'D', 'B', 'L'];
+const ST_ICON = { healthy: '../../assets/Odontogram/st-healthy.png', filling: '../../assets/Odontogram/st-filling.png', cosmetic: '../../assets/Odontogram/st-cosmetic.png', rct: '../../assets/Odontogram/st-rct.png', crown: '../../assets/Odontogram/st-crown.png', temp: '../../assets/Odontogram/st-temp.png', extracted: '../../assets/Odontogram/st-extracted.png' };
+const css = (n) => getComputedStyle(root).getPropertyValue(n).trim() || '#999';
+
+/* ---------------- data layer ----------------
+   DEVELOPMENT MOCK ONLY. This design-system example has no backend:
+   the patient and the chart below are invented sample data, and
+   "save" writes to this browser's localStorage. In the product,
+   replace loadChart/saveChart with the project's patient API.      */
+const MOCK_PATIENT = { id: '12345', name: LANG === 'ar' ? 'سارة أحمد' : 'Sara Ahmed', initials: LANG === 'ar' ? 'س' : 'S', lastVisit: LANG === 'ar' ? '14 ديسمبر 2025' : '14 December 2025' };
+const MOCK_CHART = {
+  teeth: {
+    16: { status: 'healthy', surfaces: { O: 'filling', M: 'filling' }, note: '' },
+    26: { status: 'healthy', surfaces: { O: 'filling' }, note: '' },
+    36: { status: 'rct', surfaces: {}, note: '' },
+    46: { status: 'crown', surfaces: {}, note: '' },
+    11: { status: 'healthy', surfaces: { B: 'cosmetic' }, note: '' },
+    21: { status: 'healthy', surfaces: { B: 'cosmetic' }, note: '' },
+    37: { status: 'temp', surfaces: {}, note: '' },
+    18: { status: 'extracted', surfaces: {}, note: '' },
+    38: { status: 'extracted', surfaces: {}, note: '' },
+    48: { status: 'extracted', surfaces: {}, note: '' },
+  },
+  generalNote: '',
+};
+const STORE_KEY = 'holool-odontogram-dev-' + MOCK_PATIENT.id;
+const clone = (o) => JSON.parse(JSON.stringify(o));
+async function loadChart() {
+  await new Promise((r) => setTimeout(r, 250));
+  try { const raw = localStorage.getItem(STORE_KEY); if (raw) return JSON.parse(raw); } catch (e) { /* storage unavailable: fall back to the mock */ }
+  return clone(MOCK_CHART);
+}
+async function saveChart(chart) {
+  await new Promise((r) => setTimeout(r, 700));
+  localStorage.setItem(STORE_KEY, JSON.stringify(chart)); // throws when storage is blocked: surfaced as an error toast
+  return true;
+}
+
+/* small store: state lives here, the scene reads it, nothing rebuilds the scene */
+const store = {
+  state: { chart: null, saved: null, selected: 26, surfaces: new Set(), jaw: 'both', saving: false, log: [] },
+  subs: new Set(),
+  set(patch) { Object.assign(this.state, patch); this.subs.forEach((f) => f(this.state)); },
+  on(f) { this.subs.add(f); return () => this.subs.delete(f); },
+};
+const toothData = (n) => store.state.chart.teeth[n] || (store.state.chart.teeth[n] = { status: 'healthy', surfaces: {}, note: '' });
+const dirty = () => JSON.stringify(store.state.chart) !== JSON.stringify(store.state.saved);
+
+/* ---------------- DOM ---------------- */
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  kids.flat().forEach((c) => c != null && el.append(c.nodeType ? c : document.createTextNode(c)));
+  return el;
+};
+const ICONS = {
+  back: LANG === 'ar' ? '<path d="m9 6 6 6-6 6"/>' : '<path d="m15 6-6 6 6 6"/>', zin: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>', zout: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', left: '<path d="m15 6-6 6 6 6"/>', right: '<path d="m9 6 6 6-6 6"/>', center: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>', check: '<path d="m5 12 5 5 9-10"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', note: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  tooth: '<path d="M7 3c-2.5 0-4 2-4 5 0 4 2 5 3 8 .7 2 1 5 2.5 5 1.2 0 1.2-4 3.5-4s2.3 4 3.5 4c1.5 0 1.8-3 2.5-5 1-3 3-4 3-8 0-3-1.5-5-4-5-2 0-3 1-5 1S9 3 7 3Z"/>',
+  palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a3 3 0 0 1 0-6h2"/>',
+};
+const svg = (name, size = 20) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i' + (size < 20 ? ' sm' : '')); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[name]; return s; };
+// little face diagrams for the five surfaces (top view of a crown)
+const SURF_ICON = { O: '<rect class="f" x="3" y="3" width="18" height="18" rx="5"/><rect class="a" x="8" y="8" width="8" height="8" rx="2"/>', M: '<rect class="f" x="3" y="3" width="18" height="18" rx="5"/><path class="a" d="M3 8a5 5 0 0 1 5-5v18a5 5 0 0 1-5-5z"/>', D: '<rect class="f" x="3" y="3" width="18" height="18" rx="5"/><path class="a" d="M21 8a5 5 0 0 0-5-5v18a5 5 0 0 0 5-5z"/>', B: '<rect class="f" x="3" y="3" width="18" height="18" rx="5"/><path class="a" d="M8 21a5 5 0 0 1-5-5h18a5 5 0 0 1-5 5z"/>', L: '<rect class="f" x="3" y="3" width="18" height="18" rx="5"/><path class="a" d="M8 3a5 5 0 0 0-5 5h18a5 5 0 0 0-5-5z"/>' };
+
+const quad = (n) => Math.floor(n / 10), pos = (n) => n % 10;
+const isUpper = (n) => quad(n) <= 2;
+const isAnterior = (n) => pos(n) <= 3;
+const surfName = (s, n) => {
+  let k = s; if (s === 'L' && isUpper(n)) k = 'P'; if (s === 'O' && isAnterior(n)) k = 'I';
+  const [ar, en] = T.S[k]; return LANG === 'ar' ? ar : en;
+};
+const surfSub = (s, n) => { let k = s; if (s === 'L' && isUpper(n)) k = 'P'; if (s === 'O' && isAnterior(n)) k = 'I'; return LANG === 'ar' ? T.S[k][1] : T.S[k][0]; };
+const toothName = (n) => `${T.names[pos(n)]}، ${T.q[quad(n)]}`.replace('، ', LANG === 'ar' ? '، ' : ', ');
+
+// header
+const hdr = h('header', { class: 'card hdr' },
+  h('button', { class: 'btn btn-white btn-icon back', 'aria-label': T.back }, svg('back')),
+  h('div', { class: 'who' }, h('span', { class: 'av lg' }, MOCK_PATIENT.initials), h('div', {}, h('b', {}, MOCK_PATIENT.name), h('span', {}, `${T.record} `, h('span', { dir: 'ltr' }, '#' + MOCK_PATIENT.id)))),
+  h('span', { class: 'sep' }),
+  h('div', { class: 'visit' }, h('span', { class: 'it' }, svg('cal')), h('div', {}, h('span', {}, T.lastVisit), h('b', {}, MOCK_PATIENT.lastVisit))),
+  h('span', { class: 'dev', title: 'MOCK_PATIENT / MOCK_CHART' }, T.dev),
+  h('div', { class: 'ttl' }, h('h1', {}, T.title), h('span', {}, T.sub)),
+);
+// stage
+const canvasWrap = h('section', { class: 'card stage', 'aria-label': T.title });
+const loadingEl = h('div', { class: 'loading', role: 'status' }, T.loading);
+const jawSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': T.title },
+  ...[['upper', T.upper], ['both', T.both], ['lower', T.lower]].map(([id, label]) => h('span', { role: 'radio', tabindex: '0', 'data-jaw': id, onclick: () => store.set({ jaw: id }), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), store.set({ jaw: id })) }, label)));
+const tbtn = (act, icon) => h('button', { title: T[act], 'aria-label': T[act], 'data-act': act }, svg(icon));
+const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': T.hint },
+  h('div', { class: 'pad', dir: 'ltr' }, h('span'), tbtn('up', 'up'), h('span'), tbtn('left', 'left'), tbtn('reset', 'center'), tbtn('right', 'right'), h('span'), tbtn('down', 'down'), h('span')),
+  h('hr'),
+  h('div', { class: 'zm' }, tbtn('zin', 'zin'), tbtn('zout', 'zout')),
+);
+const hintEl = h('div', { class: 'hint' }, T.hint);
+canvasWrap.append(loadingEl, h('div', { class: 'jaws' }, jawSeg), tools, hintEl);
+
+// side panel
+const numEl = h('div', { class: 'num', dir: 'ltr' });
+const nameEl = h('div', { class: 'nm' });
+const toothSelect = h('select', { 'aria-label': T.pick, onchange: (e) => selectTooth(+e.target.value) });
+[18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28, 48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38].forEach((n) => toothSelect.append(h('option', { value: n }, `${T.tooth} ${n}`)));
+const surfsEl = h('div', { class: 'surfs', role: 'group', 'aria-label': T.surfaces });
+const surfBtns = {};
+SURF.forEach((s) => {
+  const b = h('button', { class: 'surf', 'aria-pressed': 'false', onclick: () => toggleSurface(s) });
+  const ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ic.setAttribute('viewBox', '0 0 24 24'); ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = SURF_ICON[s];
+  b.append(h('span', { class: 'dot' }), ic, h('span', { class: 'n' }), h('small', { dir: LANG === 'ar' ? 'ltr' : 'rtl' }));
+  surfBtns[s] = b; surfsEl.append(b);
+});
+const stsEl = h('div', { class: 'sts', role: 'radiogroup', 'aria-label': T.status });
+const stBtns = {};
+STATUSES.forEach((s) => {
+  const b = h('button', { class: 'st', role: 'radio', 'aria-checked': 'false', onclick: () => applyStatus(s.id) },
+    h('img', { class: 'ti', src: ST_ICON[s.id], alt: '', width: 36, height: 36 }),
+    h('span', { class: 'stl' }, T.ST[s.id], h('small', {}, s.scope === 'surface' ? T.perSurface : s.scope === 'tooth' ? T.whole : '')),
+    h('span', { class: 'rd', 'aria-hidden': 'true' }));
+  stBtns[s.id] = b; stsEl.append(b);
+});
+const whatEl = h('div', { class: 'what', 'aria-live': 'polite' });
+const tNote = h('textarea', { class: 'tnote', placeholder: T.notePh, 'aria-label': T.notePh, oninput: (e) => { toothData(store.state.selected).note = e.target.value; store.set({}); } });
+const clearBtn = h('button', { onclick: () => store.set({ surfaces: new Set() }) }, T.clearS);
+const details = h('div', { class: 'card' },
+  h('div', { class: 'ph' }, h('span', { class: 'it' }, svg('tooth')), h('h2', {}, T.details)),
+  h('div', { class: 'tsel' }, numEl, nameEl, toothSelect),
+  h('div', { class: 'sub' }, h('span', {}, T.surfaces), clearBtn), surfsEl,
+  h('div', { class: 'sub' }, h('span', {}, T.status)), stsEl, whatEl, tNote);
+const legend = h('div', { class: 'card' }, h('div', { class: 'ph' }, h('span', { class: 'it' }, svg('palette')), h('h2', {}, T.legend)),
+  h('div', { class: 'legend' }, ...STATUSES.map((s) => h('span', {}, h('img', { src: ST_ICON[s.id], alt: '', width: 24, height: 24 }), T.ST[s.id]))));
+const side = h('aside', { class: 'side closed' }, h('button', { class: 'grab', 'aria-label': T.details, onclick: () => side.classList.toggle('closed') }), details, legend);
+
+// bottom bar
+const gNote = h('input', { class: 'gnote', placeholder: T.gnotePh, 'aria-label': T.gnotes, oninput: (e) => { store.state.chart.generalNote = e.target.value; store.set({}); } });
+const logBox = h('div', { class: 'card log', hidden: true, role: 'dialog', 'aria-label': T.log });
+const logBtn = h('button', { class: 'btn btn-outline btn-lg', 'aria-expanded': 'false', onclick: () => { logBox.hidden = !logBox.hidden; logBtn.setAttribute('aria-expanded', String(!logBox.hidden)); } }, svg('list', 16), h('span', { class: 'lc' }, T.log));
+const printBtn = h('button', { class: 'btn btn-outline btn-lg', onclick: () => doPrint() }, svg('print', 16), T.print);
+const resetBtn = h('button', { class: 'btn btn-outline btn-lg', onclick: () => doReset() }, svg('undo', 16), T.resetAll);
+const saveLabel = h('span', {}, T.save);
+const saveIcon = h('span', { style: 'display:inline-flex' }, svg('check', 16));
+const saveBtn = h('button', { class: 'btn btn-ink btn-lg', onclick: () => doSave() }, saveIcon, saveLabel);
+const bar = h('footer', { class: 'bar' },
+  h('div', { class: 'card notes flat' }, h('label', {}, svg('note', 16), T.gnotes), gNote),
+  h('div', { class: 'logw' }, logBtn, logBox), printBtn, resetBtn, saveBtn);
+const printout = h('div', { class: 'printout' });
+root.append(hdr, side, canvasWrap, bar, printout);
+let toastEl = null;
+function toast(msg, kind) { toastEl?.remove(); toastEl = h('div', { class: `toast ${kind}`, role: 'status' }, svg(kind === 'ok' ? 'check' : 'reset', 16), msg); root.append(toastEl); setTimeout(() => toastEl?.remove(), 2600); }
+
+/* ---------------- actions ---------------- */
+function log(text) { store.state.log.unshift({ at: new Date(), text }); }
+function selectTooth(n) { store.set({ selected: n, surfaces: new Set() }); }
+function toggleSurface(s) { const set = new Set(store.state.surfaces); set.has(s) ? set.delete(s) : set.add(s); store.set({ surfaces: set }); }
+function applyStatus(id) {
+  const n = store.state.selected, t = toothData(n), def = STATUSES.find((s) => s.id === id);
+  if (def.scope === 'tooth') { t.status = id; t.surfaces = {}; log(T.changed(n, T.ST[id])); store.set({ surfaces: new Set() }); return; }
+  else if (id === 'healthy' && t.status !== 'healthy') { t.status = 'healthy'; t.surfaces = {}; log(T.changed(n, T.ST.healthy)); }
+  else if (id === 'healthy') {
+    const list = store.state.surfaces.size ? [...store.state.surfaces] : null;
+    if (list) list.forEach((s) => delete t.surfaces[s]); else { t.surfaces = {}; t.status = 'healthy'; }
+    log(T.changed(n, `${T.ST.healthy} (${list ? list.map((s) => surfName(s, n)).join('، ') : T.allS})`));
+  } else {
+    if (t.status !== 'healthy') t.status = 'healthy';
+    const list = store.state.surfaces.size ? [...store.state.surfaces] : SURF;
+    list.forEach((s) => (t.surfaces[s] = id));
+    log(T.changed(n, `${T.ST[id]} (${store.state.surfaces.size ? list.map((s) => surfName(s, n)).join('، ') : T.allS})`));
+  }
+  store.set({});
+}
+async function doSave() {
+  if (!dirty() || store.state.saving) return;
+  store.set({ saving: true });
+  try { await saveChart(store.state.chart); store.set({ saving: false, saved: clone(store.state.chart) }); toast(T.saved, 'ok'); }
+  catch (e) { store.set({ saving: false }); toast(T.saveErr, 'err'); }
+}
+function doReset() {
+  if (!dirty()) return;
+  if (!window.confirm(T.confirmReset)) return;
+  log(T.resetDone);
+  store.set({ chart: clone(store.state.saved), surfaces: new Set() });
+  toast(T.resetDone, 'ok');
+}
+function doPrint() {
+  printout.innerHTML = '';
+  if (scene) printout.append(scene.snapshot());
+  const rows = Object.entries(store.state.chart.teeth).filter(([, t]) => t.status !== 'healthy' || Object.keys(t.surfaces).length || t.note).sort((a, b) => a[0] - b[0]);
+  printout.append(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, T.fdi), h('th', {}, T.st), h('th', {}, T.sf), h('th', {}, T.nt))),
+    h('tbody', {}, ...rows.map(([n, t]) => h('tr', {}, h('td', {}, n), h('td', {}, T.ST[t.status]), h('td', {}, Object.entries(t.surfaces).map(([s, v]) => `${surfName(s, +n)}: ${T.ST[v]}`).join(' · ')), h('td', {}, t.note))))));
+  if (store.state.chart.generalNote) printout.append(h('p', {}, `${T.gnotes}: ${store.state.chart.generalNote}`));
+  window.print();
+}
+
+let scene = null;
+/* ---------------- photo scene ----------------
+   The jaw is a still image (occlusal view, 28 teeth). Every tooth has
+   its own traced outline, so statuses are painted onto the photo in
+   place. The image only pans (up, down, left, right) and zooms; it
+   never rotates.                                                      */
+const IMG_URL = '../../assets/Odontogram/jaw-occlusal.jpg', IMG_W = 797, IMG_H = 651, PAD = 44;
+const TEETH = {"11":{"d":"M378,15 L381,18 L382,38 L378,53 L368,78 L358,90 L355,91 L343,91 L340,90 L332,81 L324,67 L315,48 L313,41 L313,23 L319,18 L336,14 L346,13 L370,13Z","c":[349.3,52.1],"u":[-0.102,-0.995],"m":[0.995,-0.102],"ru":39.3,"rv":35.0},"12":{"d":"M295,25 L301,27 L306,33 L308,56 L308,67 L306,87 L302,98 L298,102 L295,103 L286,103 L281,101 L277,97 L257,69 L250,53 L250,49 L252,43 L254,40 L260,35 L272,29 L278,27Z","c":[285.7,65.3],"u":[-0.327,-0.945],"m":[0.945,-0.327],"ru":38.7,"rv":29.7},"13":{"d":"M216,53 L223,51 L236,51 L242,53 L246,58 L256,87 L253,124 L247,130 L243,131 L224,125 L204,109 L192,93 L192,79 L193,75 L197,67 L207,58Z","c":[229.2,92.7],"u":[-0.51,-0.86],"m":[0.86,-0.51],"ru":41.2,"rv":32.2},"14":{"d":"M135,106 L144,98 L164,91 L177,93 L184,96 L189,101 L206,130 L205,158 L202,161 L199,162 L168,167 L137,155 L132,150 L127,143 L126,138 L126,131 L130,114Z","c":[168.1,133.9],"u":[-0.67,-0.743],"m":[0.743,-0.67],"ru":42.9,"rv":37.6},"15":{"d":"M53,189 L77,160 L85,152 L95,149 L111,148 L118,150 L154,169 L160,174 L166,182 L169,195 L169,201 L161,222 L157,226 L154,227 L122,228 L104,221 L56,197 L53,194Z","c":[116.8,190.9],"u":[-0.832,-0.555],"m":[0.555,-0.832],"ru":54.1,"rv":38.8},"16":{"d":"M44,219 L50,213 L58,209 L75,209 L118,228 L126,234 L135,243 L139,249 L140,259 L139,266 L131,279 L127,283 L121,285 L107,284 L93,281 L87,279 L55,264 L46,259 L43,256 L40,250 L40,229Z","c":[89.3,247.6],"u":[-0.919,-0.393],"m":[0.393,-0.919],"ru":52.9,"rv":29.8},"17":{"d":"M29,273 L33,269 L42,265 L48,265 L96,286 L103,290 L110,297 L113,304 L114,309 L113,319 L106,332 L100,338 L97,339 L70,341 L44,336 L34,331 L28,324 L26,320 L24,312 L23,286 L26,278Z","c":[65.6,308.3],"u":[-0.929,-0.369],"m":[0.369,-0.929],"ru":48.0,"rv":33.7},"21":{"d":"M455,19 L459,23 L459,41 L457,48 L448,67 L440,81 L432,90 L429,91 L417,91 L414,90 L404,78 L399,67 L393,50 L390,38 L391,18 L394,15 L402,13 L426,13 L447,16Z","c":[422.7,52.1],"u":[0.101,-0.995],"m":[-0.995,-0.101],"ru":39.3,"rv":35.0},"22":{"d":"M477,25 L494,27 L500,29 L512,35 L518,40 L520,43 L522,49 L522,53 L515,69 L495,97 L491,101 L486,103 L477,103 L474,102 L470,98 L466,87 L464,67 L464,56 L466,33 L471,27Z","c":[486.3,65.3],"u":[0.327,-0.945],"m":[-0.945,-0.327],"ru":38.7,"rv":29.7},"23":{"d":"M556,53 L565,58 L575,67 L579,75 L580,79 L580,93 L571,106 L548,125 L529,131 L525,130 L519,124 L516,87 L526,58 L530,53 L536,51 L549,51Z","c":[542.8,92.7],"u":[0.511,-0.859],"m":[-0.859,-0.511],"ru":41.2,"rv":32.2},"24":{"d":"M637,106 L642,114 L646,131 L646,138 L645,143 L640,150 L635,155 L604,167 L573,162 L570,161 L567,158 L566,130 L583,101 L588,96 L595,93 L608,91 L622,95 L628,98Z","c":[603.9,133.9],"u":[0.669,-0.743],"m":[-0.743,-0.669],"ru":42.9,"rv":37.6},"25":{"d":"M719,189 L719,194 L716,197 L668,221 L650,228 L618,227 L615,226 L611,222 L603,201 L603,195 L606,182 L612,174 L618,169 L654,150 L661,148 L677,149 L687,152 L695,160Z","c":[655.2,190.9],"u":[0.832,-0.555],"m":[-0.555,-0.832],"ru":54.1,"rv":38.8},"26":{"d":"M728,219 L732,229 L732,250 L731,253 L726,259 L717,264 L685,279 L672,283 L651,285 L645,283 L641,279 L633,266 L632,263 L633,249 L637,243 L646,234 L654,228 L697,209 L714,209 L722,213Z","c":[682.7,247.6],"u":[0.92,-0.392],"m":[-0.392,-0.92],"ru":52.9,"rv":29.8},"27":{"d":"M743,273 L746,278 L749,286 L748,312 L747,317 L744,324 L738,331 L728,336 L702,341 L675,339 L672,338 L666,332 L659,319 L658,309 L659,304 L662,297 L669,290 L676,286 L724,265 L730,265 L739,269Z","c":[706.4,308.3],"u":[0.929,-0.369],"m":[-0.369,-0.929],"ru":48.0,"rv":33.7},"31":{"d":"M445,553 L448,554 L451,557 L451,568 L443,606 L437,619 L434,622 L426,625 L420,623 L416,619 L414,615 L404,572 L404,559 L407,556 L413,554Z","c":[428.6,589.1],"u":[0.045,0.999],"m":[-0.999,0.045],"ru":35.8,"rv":23.8},"32":{"d":"M497,546 L500,547 L504,551 L505,556 L505,567 L503,582 L497,603 L492,615 L487,620 L479,622 L474,620 L469,614 L456,565 L456,555 L460,551 L465,549 L489,546Z","c":[483.7,583.9],"u":[0.136,0.991],"m":[-0.991,0.136],"ru":37.1,"rv":24.9},"33":{"d":"M556,531 L559,532 L563,536 L565,542 L566,548 L565,563 L557,594 L551,607 L546,613 L539,616 L535,616 L529,614 L525,609 L508,551 L508,546 L513,540 L518,538 L539,532 L545,531Z","c":[542.2,573.3],"u":[0.208,0.978],"m":[-0.978,0.208],"ru":41.1,"rv":28.8},"34":{"d":"M621,510 L626,512 L632,518 L634,523 L635,528 L635,549 L626,581 L619,594 L612,600 L606,602 L598,602 L595,601 L591,597 L571,541 L571,535 L573,531 L576,528 L603,512 L606,511Z","c":[610.4,554.8],"u":[0.37,0.929],"m":[-0.929,0.37],"ru":42.5,"rv":33.7},"35":{"d":"M634,485 L641,483 L650,483 L676,488 L683,490 L689,497 L692,508 L692,526 L690,537 L687,546 L682,556 L678,562 L672,567 L669,568 L664,568 L661,567 L655,561 L623,507 L623,496 L625,493Z","c":[662.9,517.9],"u":[0.633,0.774],"m":[-0.774,0.633],"ru":43.8,"rv":33.4},"36":{"d":"M679,432 L692,429 L731,443 L740,451 L742,455 L746,471 L746,482 L741,499 L723,522 L720,523 L714,522 L656,473 L656,464 L658,457 L666,443 L674,435Z","c":[703.4,471.1],"u":[0.859,0.512],"m":[-0.512,0.859],"ru":46.5,"rv":38.3},"37":{"d":"M705,378 L716,374 L724,374 L754,379 L760,381 L769,389 L769,403 L760,426 L757,432 L753,436 L739,438 L717,437 L693,427 L688,422 L688,409 L692,395 L697,386Z","c":[728.2,405.2],"u":[0.937,0.349],"m":[-0.349,0.937],"ru":37.5,"rv":33.7},"41":{"d":"M357,553 L389,554 L395,556 L398,559 L398,572 L388,615 L386,619 L382,623 L376,625 L368,622 L365,619 L359,606 L351,568 L351,557 L354,554Z","c":[373.4,589.1],"u":[-0.046,0.999],"m":[0.999,0.046],"ru":35.8,"rv":23.8},"42":{"d":"M305,546 L313,546 L337,549 L342,551 L346,555 L346,565 L333,614 L328,620 L323,622 L315,620 L310,615 L307,609 L299,582 L297,567 L297,556 L298,551 L302,547Z","c":[318.3,583.9],"u":[-0.136,0.991],"m":[0.991,0.136],"ru":37.1,"rv":24.9},"43":{"d":"M246,531 L257,531 L263,532 L284,538 L289,540 L294,546 L294,551 L277,609 L273,614 L267,616 L263,616 L256,613 L251,607 L245,594 L237,563 L236,552 L237,542 L239,536 L243,532Z","c":[259.8,573.3],"u":[-0.207,0.978],"m":[0.978,0.207],"ru":41.1,"rv":28.8},"44":{"d":"M181,510 L196,511 L199,512 L226,528 L229,531 L231,535 L231,541 L211,597 L207,601 L204,602 L196,602 L190,600 L183,594 L176,581 L167,549 L167,528 L168,523 L170,518 L176,512Z","c":[191.6,554.8],"u":[-0.369,0.929],"m":[0.929,0.369],"ru":42.6,"rv":33.6},"45":{"d":"M170,486 L179,496 L179,507 L147,561 L141,567 L138,568 L133,568 L130,567 L124,562 L120,556 L115,546 L112,537 L110,526 L110,508 L113,497 L119,490 L126,488 L152,483 L161,483Z","c":[139.2,517.7],"u":[-0.633,0.774],"m":[0.774,0.633],"ru":44.0,"rv":33.4},"46":{"d":"M125,433 L136,443 L144,457 L146,465 L146,473 L88,522 L85,523 L79,522 L61,499 L56,482 L56,471 L58,461 L62,451 L71,443 L110,429 L117,430Z","c":[98.6,471.1],"u":[-0.859,0.511],"m":[0.511,0.859],"ru":46.5,"rv":38.3},"47":{"d":"M98,379 L105,386 L110,395 L114,409 L114,422 L109,427 L85,437 L63,438 L49,436 L45,432 L42,426 L33,403 L33,389 L39,383 L43,381 L78,374 L87,374 L93,376Z","c":[73.9,405.4],"u":[-0.938,0.347],"m":[0.347,0.938],"ru":37.5,"rv":33.5}};
+const NS = 'http://www.w3.org/2000/svg';
+const deg = Math.PI / 180, R0 = 0.45;
+const SECT = { B: [-45, 45], M: [45, 135], L: [135, 225], D: [225, 315] };
+// surface shapes in the tooth's own frame (a: outward, b: towards the midline), then mapped onto the image
+function localPts(s) {
+  const arc = (r, a0, a1, k = 10) => Array.from({ length: k + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / k) * deg; return [r * Math.cos(a), r * Math.sin(a)]; });
+  if (s === 'O') return arc(R0, 0, 360, 28);
+  const [a0, a1] = SECT[s];
+  return [...arc(R0, a1, a0, 8), [2 * Math.cos(a0 * deg), 2 * Math.sin(a0 * deg)], [2.9 * Math.cos((a0 + a1) / 2 * deg), 2.9 * Math.sin((a0 + a1) / 2 * deg)], [2 * Math.cos(a1 * deg), 2 * Math.sin(a1 * deg)]];
+}
+const toImage = (t, [a, b]) => [t.c[0] + a * t.ru * t.u[0] + b * t.rv * t.m[0], t.c[1] + a * t.ru * t.u[1] + b * t.rv * t.m[1]];
+const pathOf = (t, pts) => 'M' + pts.map((p) => toImage(t, p).map((v) => v.toFixed(1)).join(' ')).join(' L') + 'Z';
+const SHAPES = {};
+const surfShape = (n, s, cls, clip = 'ci') => `<path class="${cls}" clip-path="url(#${clip}${n})" d="${(SHAPES[n] ||= {})[s] ||= pathOf(TEETH[n], localPts(s))}"/>`;
+const dots = (n, cls, list) => list.map(([a, b, r]) => { const [x, y] = toImage(TEETH[n], [a, b]); return `<circle class="${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>`; }).join('');
+function surfaceAt(n, x, y) {
+  const t = TEETH[n], dx = x - t.c[0], dy = y - t.c[1];
+  const a = (dx * t.u[0] + dy * t.u[1]) / t.ru, b = (dx * t.m[0] + dy * t.m[1]) / t.rv;
+  if (Math.hypot(a, b) < R0) return 'O';
+  const ang = (Math.atan2(b, a) / deg + 360 + 45) % 360;
+  return ['B', 'M', 'L', 'D'][Math.floor(ang / 90)];
+}
+
+function buildScene() {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(makeScene());
+    img.onerror = () => reject(new Error('image'));
+    img.src = IMG_URL;
+  });
+}
+function makeScene() {
+  const W0 = IMG_W + 2 * PAD, H0 = IMG_H + 2 * PAD;
+  const svgEl = document.createElementNS(NS, 'svg');
+  svgEl.setAttribute('viewBox', `${-PAD} ${-PAD} ${W0} ${H0}`);
+  svgEl.setAttribute('width', W0); svgEl.setAttribute('height', H0);
+  svgEl.setAttribute('class', 'jaw'); svgEl.setAttribute('role', 'img'); svgEl.setAttribute('aria-label', T.title);
+  const ids = Object.keys(TEETH).map(Number);
+  svgEl.innerHTML = `<defs>
+    <linearGradient id="g-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset=".45" stop-color="#aab3bd"/><stop offset=".7" stop-color="#cfd5dc"/><stop offset="1" stop-color="#7d8794"/></linearGradient>
+    <linearGradient id="g-veil-u" x1="0" y1="0" x2="0" y2="1"><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="g-veil-l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".2" stop-color="#fff"/></linearGradient>
+    <radialGradient id="g-gum" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#d98a86"/><stop offset="1" stop-color="#eab0aa"/></radialGradient>
+    <filter id="f-soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation=".9"/></filter>
+    <filter id="f-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.5"/></filter>
+    ${ids.map((n) => { const [x, y] = TEETH[n].c; return `<clipPath id="cp${n}"><path d="${TEETH[n].d}"/></clipPath><clipPath id="ci${n}"><path transform="matrix(.8 0 0 .8 ${(x * .2).toFixed(1)} ${(y * .2).toFixed(1)})" d="${TEETH[n].d}"/></clipPath>`; }).join('')}
+  </defs>
+  <image href="${IMG_URL}" x="0" y="0" width="${IMG_W}" height="${IMG_H}"/>
+  <rect class="veil" fill="url(#g-veil-u)" data-v="upper" x="${-PAD}" y="${-PAD}" width="${IMG_W + 2 * PAD}" height="${400 + PAD}"/>
+  <rect class="veil" fill="url(#g-veil-l)" data-v="lower" x="${-PAD}" y="300" width="${IMG_W + 2 * PAD}" height="${IMG_H - 300 + PAD}"/>
+  ${ids.map((n) => { const t = TEETH[n];
+    const lx = t.c[0] + t.u[0] * (Math.max(t.ru, t.rv) * 0.92 + 20), ly = t.c[1] + t.u[1] * (Math.max(t.ru, t.rv) * 0.92 + 20);
+    return `<g class="t" data-n="${n}" tabindex="-1">
+      <path class="glow" d="${t.d}" filter="url(#f-glow)"/>
+      <path class="whole" d="${t.d}"/><g class="fx"></g>
+      <path class="ol" d="${t.d}"/>
+      <g class="lb" transform="translate(${lx.toFixed(1)} ${ly.toFixed(1)})"><rect x="-15" y="-11" width="30" height="22" rx="11"/><text y="4.5">${n}</text></g>
+    </g>`; }).join('')}`;
+  const G = {}; svgEl.querySelectorAll('g.t').forEach((g) => (G[g.dataset.n] = g));
+
+  const pz = h('div', { class: 'pz' }); pz.append(svgEl);
+  const vp = h('div', { class: 'vp', tabindex: '0', 'aria-label': T.hint });
+  vp.append(pz); canvasWrap.prepend(vp);
+
+  /* view: translate + scale only */
+  const view = { s: 1, x: 0, y: 0 };
+  const box = () => ({ w: vp.clientWidth, h: vp.clientHeight });
+  const fit = () => { const b = box(); return Math.min(b.w / W0, (b.h - 70) / H0); };
+  function clamp() {
+    const b = box(), cw = W0 * view.s, ch = H0 * view.s;
+    // the image centre may travel to the stage edge, never beyond it
+    const minX = -cw / 2, maxX = b.w - cw / 2, minY = -ch / 2, maxY = b.h - ch / 2;
+    view.x = Math.min(maxX, Math.max(minX, view.x)); view.y = Math.min(maxY, Math.max(minY, view.y));
+  }
+  function apply(animate) {
+    clamp(); pz.classList.toggle('anim', !!animate);
+    pz.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
+  }
+  // frame a region of the image (image coords) in the stage
+  function frame(x0, y0, x1, y1, animate) {
+    const b = box(), s = Math.min(b.w / (x1 - x0), (b.h - 70) / (y1 - y0));
+    view.s = Math.min(2.6, s); view.x = b.w / 2 - ((x0 + x1) / 2 + PAD) * view.s; view.y = (b.h + 22) / 2 - ((y0 + y1) / 2 + PAD) * view.s; apply(animate);
+  }
+  const JAW = { both: [-PAD, -PAD, IMG_W + PAD, IMG_H + PAD], upper: [-PAD, -PAD, IMG_W + PAD, 372], lower: [-PAD, 345, IMG_W + PAD, IMG_H + PAD] };
+  const home = (animate) => frame(...JAW[store.state.jaw], animate);
+  function pan(dx, dy) { view.x += dx; view.y += dy; apply(true); }
+  function zoom(k) {
+    const b = box(), cx = b.w / 2, cy = b.h / 2, s = Math.min(2.6, Math.max(fit() * 0.8, view.s * k));
+    view.x = cx - (cx - view.x) * (s / view.s); view.y = cy - (cy - view.y) * (s / view.s); view.s = s; apply(true);
+  }
+  const STEP = 90;
+  const act = { up: () => pan(0, -STEP), down: () => pan(0, STEP), left: () => pan(-STEP, 0), right: () => pan(STEP, 0), zin: () => zoom(1.25), zout: () => zoom(0.8), reset: () => home(true) };
+  const onTool = (e) => { const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act](); };
+  tools.addEventListener('click', onTool);
+
+  /* drag to pan, tap to pick */
+  let down = null;
+  const toImg = (e) => { const p = svgEl.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svgEl.getScreenCTM().inverse()); };
+  const onDown = (e) => { if (e.button > 0) return; down = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, id: e.pointerId }; };
+  const onMove = (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (!down.moved && Math.hypot(dx, dy) > 5) { down.moved = true; vp.setPointerCapture(e.pointerId); vp.classList.add('drag'); }
+    if (down.moved) { view.x = down.vx + dx; view.y = down.vy + dy; apply(false); }
+  };
+  const onUp = (e) => {
+    if (!down) return; const d = down; down = null; vp.classList.remove('drag');
+    if (d.moved) return;
+    const g = e.target.closest?.('g.t'); if (!g) return;
+    const n = +g.dataset.n;
+    if (n === store.state.selected) {
+      if (toothData(n).status !== 'healthy') return;   // whole-tooth status: surfaces are locked
+      const p = toImg(e); toggleSurface(surfaceAt(n, p.x, p.y));
+    } else selectTooth(n);
+  };
+  const onKey = (e) => {
+    const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', '+': 'zin', '=': 'zin', '-': 'zout', '0': 'reset' }[e.key];
+    if (k) { e.preventDefault(); act[k](); }
+  };
+  vp.addEventListener('pointerdown', onDown); vp.addEventListener('pointermove', onMove);
+  vp.addEventListener('pointerup', onUp); vp.addEventListener('pointercancel', () => { down = null; vp.classList.remove('drag'); });
+  vp.addEventListener('keydown', onKey);
+  let lastW = 0;
+  const ro = new ResizeObserver(() => { if (vp.clientWidth !== lastW) { lastW = vp.clientWidth; home(false); } });
+  ro.observe(vp);
+
+  /* paint statuses onto the photo (overlays only; the image never reloads) */
+  let lastJaw = null;
+  function paint(state) {
+    if (state.jaw !== lastJaw) { lastJaw = state.jaw; home(true); svgEl.querySelectorAll('.veil').forEach((v) => v.classList.toggle('on', state.jaw !== 'both' && v.dataset.v !== state.jaw)); }
+    ids.forEach((n) => {
+      const t = state.chart.teeth[n] || { status: 'healthy', surfaces: {} }, g = G[n];
+      const sel = n === state.selected;
+      g.classList.toggle('sel', sel);
+      g.classList.toggle('dim', state.jaw !== 'both' && (state.jaw === 'upper') !== isUpper(n));
+      g.setAttribute('data-st', t.status);
+      let fx = '';
+      if (t.status === 'healthy') {
+        for (const [s, v] of Object.entries(t.surfaces)) fx += v === 'filling' ? surfShape(n, s, 's-filling a') + surfShape(n, s, 's-filling b') : surfShape(n, s, 's-' + v);
+      } else if (t.status === 'rct') {
+        fx += dots(n, 'canal', [[.12, -.25, 4.5], [.12, .25, 4.5], [-.3, 0, 4.5]]);
+      } else if (t.status === 'extracted') {
+        { const t0 = TEETH[n], k = Math.min(t0.ru, t0.rv) * .45, [x, y] = t0.c; fx += `<path class="x" d="M${x - k} ${y - k} L${x + k} ${y + k} M${x + k} ${y - k} L${x - k} ${y + k}"/>`; }
+      }
+      if (sel && t.status === 'healthy') state.surfaces.forEach((s) => (fx += surfShape(n, s, 'pick', 'cp')));
+      g.querySelector('.fx').innerHTML = fx;
+    });
+  }
+  const unsub = store.on(paint);
+  function snapshot() { const c = svgEl.cloneNode(true); c.removeAttribute('width'); c.removeAttribute('height'); c.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); return c; }
+  function dispose() { unsub(); ro.disconnect(); tools.removeEventListener('click', onTool); vp.remove(); }
+  return { paint, snapshot, dispose };
+}
+
+/* ---------------- panel rendering ---------------- */
+function renderPanel(state) {
+  const n = state.selected, t = state.chart.teeth[n] || { status: 'healthy', surfaces: {}, note: '' };
+  numEl.textContent = n; nameEl.innerHTML = ''; nameEl.append(h('b', {}, T.ST[t.status] === T.ST.healthy && Object.keys(t.surfaces).length ? [...new Set(Object.values(t.surfaces))].map((s) => T.ST[s]).join(' + ') : T.ST[t.status]), toothName(n));
+  toothSelect.value = n;
+  const toothLevel = t.status !== 'healthy';
+  SURF.forEach((s) => {
+    const b = surfBtns[s]; b.querySelector('.n').textContent = surfName(s, n); b.querySelector('small').textContent = surfSub(s, n);
+    b.setAttribute('aria-pressed', String(state.surfaces.has(s))); b.disabled = toothLevel;
+    const sv = t.surfaces[s]; b.querySelector('.dot').style.background = sv ? `var(${STATUSES.find((x) => x.id === sv).token})` : 'transparent';
+  });
+  clearBtn.hidden = !state.surfaces.size;
+  const current = toothLevel ? t.status : (Object.keys(t.surfaces).length ? null : 'healthy');
+  STATUSES.forEach((s) => { const on = s.id === current || (!toothLevel && state.surfaces.size && [...state.surfaces].every((x) => t.surfaces[x] === s.id)); stBtns[s.id].classList.toggle('on', !!on); stBtns[s.id].setAttribute('aria-checked', String(!!on)); });
+  const sel = [...state.surfaces];
+  whatEl.innerHTML = (pos(n) === 8 ? T.noModel + '<br>' : '') + (toothLevel ? T.willTooth(T.ST[t.status], n) : sel.length ? T.willSurf(n, sel.map((s) => surfName(s, n)).join(LANG === 'ar' ? '، ' : ', ')) : T.willAll(n));
+  if (document.activeElement !== tNote) tNote.value = t.note || '';
+  if (document.activeElement !== gNote) gNote.value = state.chart.generalNote || '';
+  const d = dirty();
+  saveBtn.disabled = !d || state.saving; resetBtn.disabled = !d || state.saving; saveBtn.title = d ? '' : T.noChanges;
+  saveIcon.innerHTML = ''; saveIcon.append(state.saving ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : svg('check', 16)); saveLabel.textContent = state.saving ? T.saving : T.save;
+  logBtn.querySelector('.lc').textContent = state.log.length ? `${T.log} (${state.log.length})` : T.log;
+  logBox.innerHTML = ''; logBox.append(h('h3', {}, T.log), state.log.length ? h('ol', {}, ...state.log.map((l) => h('li', {}, h('b', { dir: 'ltr' }, l.at.toLocaleTimeString(LANG === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' })), ' — ', l.text))) : h('p', { class: 'empty' }, T.logEmpty));
+  jawSeg.querySelectorAll('[data-jaw]').forEach((s) => { const on = s.dataset.jaw === state.jaw; s.classList.toggle('on', on); s.setAttribute('aria-checked', String(on)); });
+}
+store.on(renderPanel);
+
+/* ---------------- boot ---------------- */
+(async () => {
+  const chart = await loadChart();
+  store.set({ chart, saved: clone(chart) });
+  try {
+    scene = await buildScene();
+    scene.paint(store.state);
+    loadingEl.remove();
+  } catch (e) {
+    loadingEl.textContent = T.modelErr;
+  }
+  if (window.matchMedia('(min-width: 901px)').matches) side.classList.remove('closed');
+  window.addEventListener('pagehide', () => scene?.dispose(), { once: true });
+})();
+</script>
+</body></html>

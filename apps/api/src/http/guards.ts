@@ -1,0 +1,94 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Db } from '../db/pool.js';
+import { withPlatform, withTenant } from '../db/tx.js';
+import { forbidden, unauthorized } from '../lib/errors.js';
+import { verifyToken } from '../lib/tokens.js';
+import { tenantEntitlements, userAccess, type Entitlements, type UserAccess } from '../services/access.js';
+
+export interface ClinicCtx extends UserAccess {
+  tenantId: string;
+  userId: string;
+  sessionId: string;
+  ent: Entitlements;
+}
+export interface PlatformCtx { userId: string; role: 'admin' | 'support'; sessionId: string }
+
+function bearer(req: FastifyRequest): string | null {
+  const h = req.headers.authorization;
+  return h?.startsWith('Bearer ') ? h.slice(7) : null;
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Clinic-app route. Opens one tenant transaction for the whole request, checks the
+ * session, the subscription state and — when `module` is given — the access rule.
+ */
+export function clinic<T>(
+  opts: { module?: string | string[]; ownerOnly?: boolean },
+  handler: (db: Db, ctx: ClinicCtx, req: FastifyRequest, reply: FastifyReply) => Promise<T>,
+) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const token = bearer(req);
+    const claims = token ? await verifyToken(token) : null;
+    if (!claims || claims.kind !== 'tenant' || !claims.tid) throw unauthorized();
+    const tenantId = claims.tid;
+
+    return withTenant(tenantId, async (db) => {
+      const s = (await db.query(
+        `SELECT s.id, s.last_seen_at, u.is_active, u.is_owner, t.session_timeout_min
+           FROM sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
+          WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL`, [claims.sid, claims.sub])).rows[0];
+      if (!s || !s.is_active) throw unauthorized('Session ended');
+      // FR-SEC-02 inactivity timeout
+      if (Date.now() - new Date(s.last_seen_at).getTime() > s.session_timeout_min * 60_000) {
+        await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [s.id]);
+        throw unauthorized('Session timed out');
+      }
+      await db.query('UPDATE sessions SET last_seen_at = now() WHERE id = $1', [s.id]);
+
+      const ent = await tenantEntitlements(db, tenantId);
+      if (ent.access === 'none') throw forbidden('subscription_cancelled', 'The subscription is cancelled');
+      if (ent.access === 'read_only' && !READ_METHODS.has(req.method)) {
+        throw forbidden('subscription_suspended', 'The subscription is suspended: the clinic is read-only until it is paid');
+      }
+
+      const branchHeader = req.headers['x-branch-id'];
+      const ua = await userAccess(db, tenantId, claims.sub, s.is_owner, ent, typeof branchHeader === 'string' ? branchHeader : undefined);
+      if (!ua) throw forbidden('no_branch_access', 'You have no role in this branch');
+
+      if (opts.ownerOnly && !ua.isOwner) throw forbidden('owner_only', 'Only the Clinic Owner can do this');
+      if (opts.module) {
+        const needed = Array.isArray(opts.module) ? opts.module : [opts.module];
+        const missing = needed.filter((m) => !ua.modules.has(m));
+        if (missing.length) {
+          const notSubscribed = missing.filter((m) => !ent.modules.has(m));
+          throw notSubscribed.length
+            ? forbidden('module_not_subscribed', 'Your package does not include this module', { modules: notSubscribed })
+            : forbidden('module_not_granted', 'Your role does not include this module', { modules: missing });
+        }
+      }
+      return handler(db, { ...ua, tenantId, userId: claims.sub, sessionId: s.id, ent }, req, reply);
+    });
+  };
+}
+
+/** Admin-console route. */
+export function platform<T>(
+  opts: { role?: 'admin' },
+  handler: (db: Db, ctx: PlatformCtx, req: FastifyRequest, reply: FastifyReply) => Promise<T>,
+) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const token = bearer(req);
+    const claims = token ? await verifyToken(token) : null;
+    if (!claims || claims.kind !== 'platform') throw unauthorized();
+    return withPlatform(async (db) => {
+      const s = (await db.query(
+        `SELECT s.id, p.role, p.is_active FROM sessions s JOIN platform_users p ON p.id = s.user_id
+          WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL`, [claims.sid, claims.sub])).rows[0];
+      if (!s || !s.is_active) throw unauthorized('Session ended');
+      if (opts.role === 'admin' && s.role !== 'admin') throw forbidden('admin_only', 'Platform Admin only');
+      return handler(db, { userId: claims.sub, role: s.role, sessionId: s.id }, req, reply);
+    });
+  };
+}

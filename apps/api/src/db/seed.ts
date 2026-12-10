@@ -1,0 +1,106 @@
+/**
+ * Seeds the module catalog, the default role templates, a platform admin and sample
+ * packages. Idempotent: catalog rows are upserted, packages only created when missing.
+ */
+import { fileURLToPath } from 'node:url';
+import type { Db } from './pool.js';
+import { pool } from './pool.js';
+import { withPlatform } from './tx.js';
+import { MODULES, ROLE_TEMPLATES } from '../domain/catalog-data.js';
+import { hashPassword } from '../lib/password.js';
+
+const core = (aud: 'clinic' | 'partner') => MODULES.filter((m) => (m.audience ?? 'clinic') === aud && m.kind === 'core').map((m) => m.code);
+
+const price = (egp: number, sar: number, aed: number, usd: number) => ['monthly', 'yearly'].flatMap((cycle) =>
+  ([['EGP', egp], ['SAR', sar], ['AED', aed], ['USD', usd]] as const).map(([currency, m]) => ({
+    currency, cycle, amount: cycle === 'monthly' ? m : Math.round(m * 12 * 0.85),
+  })));
+
+export const SAMPLE_PACKAGES = [
+  {
+    slug: 'basic', audience: 'clinic' as const, recommended: false, order: 1,
+    name_en: 'Basic', name_ar: 'الأساسية', tagline_en: 'Everything a single clinic needs', tagline_ar: 'كل اللي العيادة الواحدة محتاجاه',
+    segment: 'Solo clinic', trial: 14, prices: price(1500, 250, 250, 70),
+    limits: { branches: 1, staff_users: 8, chairs: 3, active_patients: 3000, storage_gb: 50, ai_scribe_minutes: 0, ai_designs: 0, smile_simulations: 20, messages: 1000 },
+    modules: core('clinic'),
+  },
+  {
+    slug: 'pro', audience: 'clinic' as const, recommended: true, order: 2,
+    name_en: 'Pro', name_ar: 'المتقدمة', tagline_en: 'AI charting, imaging and treatment acceptance', tagline_ar: 'توثيق وأشعة بالذكاء الاصطناعي وقبول أعلى للعلاج',
+    segment: 'Growing clinic', trial: 14, prices: price(3500, 550, 550, 150),
+    limits: { branches: 3, staff_users: 30, chairs: 12, active_patients: 15000, storage_gb: 250, ai_scribe_minutes: 1500, ai_designs: 50, smile_simulations: 200, messages: 5000 },
+    modules: [...core('clinic'), 'CLN-PERIO', 'CLN-SPEC', 'CLN-SCRIBE', 'CLN-REF', 'IMG-BRIDGE', 'IMG-QC', 'TPL-PVIEW', 'TPL-SMILE', 'TPL-EDU', 'TPL-PAY',
+      'PRD-CARIES', 'PRD-PERIO', 'BI-KPI', 'BI-HUDDLE', 'BI-MISSED', 'RCM-ELIG', 'RCM-SCRUB', 'LOY-INBOX', 'LOY-WALLET', 'LOY-FAMILY', 'LOY-REFER', 'LAB-WS', 'LAB-FLOW', 'LAB-COMMS'],
+  },
+  {
+    slug: 'group', audience: 'clinic' as const, recommended: false, order: 3,
+    name_en: 'Group', name_ar: 'المجموعات', tagline_en: 'For dental groups with many branches', tagline_ar: 'لمجموعات العيادات متعددة الفروع',
+    segment: 'Dental group', trial: 0, prices: price(3000, 480, 480, 130),
+    limits: { branches: null, staff_users: null, chairs: null, active_patients: null, storage_gb: 2000, ai_scribe_minutes: 10000, ai_designs: 500, smile_simulations: 2000, messages: 50000 },
+    modules: MODULES.filter((m) => (m.audience ?? 'clinic') === 'clinic' && m.kind !== 'addon').map((m) => m.code),
+  },
+  {
+    slug: 'lab-partner', audience: 'partner' as const, recommended: false, order: 10,
+    name_en: 'Lab Partner', name_ar: 'شريك المعمل', tagline_en: 'Receive cases from connected clinics', tagline_ar: 'استقبل الحالات من العيادات المرتبطة',
+    segment: 'Outside lab', trial: 14, prices: price(1200, 200, 200, 55),
+    limits: { active_cases_month: 200, connected_clinics: 20, staff_users: 10, storage_gb: 200 },
+    modules: [...core('partner'), 'PRT-FLOW', 'PRT-COMMS'],
+  },
+];
+
+export async function seed(db: Db, opts: { adminEmail: string; adminPassword: string }) {
+  for (const [i, m] of MODULES.entries()) {
+    await db.query(
+      `INSERT INTO modules (code, domain, name_ar, name_en, status, kind, audience, admin_enabled_only, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (code) DO UPDATE SET domain=$2, name_ar=$3, name_en=$4, status=$5, kind=$6, audience=$7, admin_enabled_only=$8, sort_order=$9`,
+      [m.code, m.domain, m.ar, m.en, m.status, m.kind, m.audience ?? 'clinic', m.adminEnabledOnly ?? false, i]);
+  }
+  for (const m of MODULES) for (const r of m.requires ?? []) {
+    await db.query('INSERT INTO module_dependencies VALUES ($1, $2) ON CONFLICT DO NOTHING', [m.code, r]);
+  }
+  for (const [i, t] of ROLE_TEMPLATES.entries()) {
+    const fresh = (await db.query(
+      `INSERT INTO role_templates (key, name_ar, name_en, is_owner, sort_order) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (key) DO NOTHING RETURNING key`, [t.key, t.ar, t.en, !!t.isOwner, i])).rowCount;
+    if (fresh) await db.query('INSERT INTO role_template_modules SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [t.key, [...new Set(t.modules)]]);
+  }
+  await db.query(
+    `INSERT INTO platform_users (email, name, password_hash, role) VALUES ($1, 'HOLOOL Admin', $2, 'admin') ON CONFLICT (email) DO NOTHING`,
+    [opts.adminEmail, await hashPassword(opts.adminPassword)]);
+
+  for (const p of SAMPLE_PACKAGES) {
+    if ((await db.query('SELECT 1 FROM packages WHERE slug = $1', [p.slug])).rowCount) continue;
+    const id = (await db.query(
+      `INSERT INTO packages (slug, audience, visibility, display_order, recommended) VALUES ($1,$2,'published',$3,$4) RETURNING id`,
+      [p.slug, p.audience, p.order, p.recommended])).rows[0].id;
+    const vId = (await db.query(
+      `INSERT INTO package_versions (package_id, version, name_ar, name_en, tagline_ar, tagline_en, target_segment, trial_days, limits, prices, yearly_discount_pct)
+       VALUES ($1, 1, $2,$3,$4,$5,$6,$7,$8,$9, 15) RETURNING id`,
+      [id, p.name_ar, p.name_en, p.tagline_ar, p.tagline_en, p.segment, p.trial, JSON.stringify(p.limits), JSON.stringify(p.prices)])).rows[0].id;
+    await db.query('INSERT INTO package_version_modules SELECT $1, unnest($2::text[])', [vId, [...new Set(p.modules)]]);
+    await db.query('UPDATE packages SET current_version_id = $2 WHERE id = $1', [id, vId]);
+  }
+
+  const addons = [
+    { code: 'EXTRA-BRANCH', en: '+1 branch', ar: 'فرع إضافي', limit_key: 'branches', limit_amount: 1, p: price(900, 150, 150, 40) },
+    { code: 'EXTRA-USERS-5', en: '+5 staff users', ar: '5 مستخدمين إضافيين', limit_key: 'staff_users', limit_amount: 5, p: price(300, 50, 50, 15) },
+    { code: 'EXTRA-SMS-500', en: '+500 SMS / WhatsApp', ar: '500 رسالة إضافية', limit_key: 'messages', limit_amount: 500, p: price(250, 40, 40, 12) },
+    { code: 'ADDON-VOICE', en: 'Arabic AI voice receptionist', ar: 'موظف استقبال صوتي', module_code: 'ENG-VOICE', p: price(1200, 200, 200, 55) },
+    { code: 'ADDON-TELE', en: 'Tele-dentistry', ar: 'الاستشارة عن بعد', module_code: 'ENG-TELE', p: price(600, 100, 100, 28) },
+    { code: 'ADDON-HOME', en: 'Home visit requests', ar: 'طلبات الزيارة المنزلية', module_code: 'ENG-HOME', p: price(400, 70, 70, 18) },
+  ];
+  for (const a of addons) {
+    await db.query(
+      `INSERT INTO addons (code, name_en, name_ar, module_code, limit_key, limit_amount, prices) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (code) DO NOTHING`,
+      [a.code, a.en, a.ar, a.module_code ?? null, a.limit_key ?? null, a.limit_amount ?? null, JSON.stringify(a.p)]);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const adminEmail = process.env.ADMIN_EMAIL ?? 'admin@holool.local';
+  const adminPassword = process.env.ADMIN_PASSWORD ?? 'change-me-now';
+  withPlatform((db) => seed(db, { adminEmail, adminPassword }))
+    .then(() => { console.log(`seeded; admin login: ${adminEmail}`); return pool.end(); })
+    .catch((e) => { console.error(e); process.exit(1); });
+}

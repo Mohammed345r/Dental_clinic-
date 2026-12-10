@@ -1,0 +1,416 @@
+{
+  "v": 3,
+  "assetGroups": {
+    "Logos": {
+      "name": "Logos",
+      "tile": "l",
+      "order": [
+        "holool-mark.svg",
+        "holool-mark-ink.svg"
+      ],
+      "files": {
+        "holool-mark.svg": {
+          "name": "holool-mark.svg",
+          "blob": "f0447cdec03d58849451a10b869b4d07",
+          "size": 381,
+          "type": "image/svg+xml"
+        },
+        "holool-mark-ink.svg": {
+          "name": "holool-mark-ink.svg",
+          "blob": "ffa40ccca35e3c8f82a941c902855028",
+          "size": 381,
+          "type": "image/svg+xml"
+        }
+      }
+    },
+    "Photos": {
+      "name": "Photos",
+      "tile": "l",
+      "order": [
+        "clinic-team.jpg",
+        "dentist-with-child.jpg",
+        "dentist-microscope.jpg",
+        "treatment-room.jpg",
+        "doctor-1.jpg",
+        "doctor-2.jpg",
+        "doctor-3.jpg",
+        "doctor-4.jpg"
+      ],
+      "files": {
+        "clinic-team.jpg": {
+          "name": "clinic-team.jpg",
+          "blob": "63eabbdf553c8105ecb99175d097f4ed",
+          "size": 48956,
+          "type": "image/jpeg"
+        },
+        "dentist-with-child.jpg": {
+          "name": "dentist-with-child.jpg",
+          "blob": "e78ecc8c7a415ee508e3a6e254756dc9",
+          "size": 45319,
+          "type": "image/jpeg"
+        },
+        "dentist-microscope.jpg": {
+          "name": "dentist-microscope.jpg",
+          "blob": "478f3bfc5f3dacc46b4362669653732f",
+          "size": 36055,
+          "type": "image/jpeg"
+        },
+        "treatment-room.jpg": {
+          "name": "treatment-room.jpg",
+          "blob": "5758a8b7ae0f7e863ea8d2899cebb3f2",
+          "size": 20134,
+          "type": "image/jpeg"
+        },
+        "doctor-1.jpg": {
+          "name": "doctor-1.jpg",
+          "blob": "d52686fe3d5ba4ebf1810215ccf880cd",
+          "size": 24683,
+          "type": "image/jpeg"
+        },
+        "doctor-2.jpg": {
+          "name": "doctor-2.jpg",
+          "blob": "b05a763e4f6b904e2c4a63d363af443f",
+          "size": 31610,
+          "type": "image/jpeg"
+        },
+        "doctor-3.jpg": {
+          "name": "doctor-3.jpg",
+          "blob": "f56028b584ea92572d0569a1d6f35880",
+          "size": 23818,
+          "type": "image/jpeg"
+        },
+        "doctor-4.jpg": {
+          "name": "doctor-4.jpg",
+          "blob": "f811e54273ac5c6a8605900ae978d42d",
+          "size": 27328,
+          "type": "image/jpeg"
+        }
+      }
+    },
+    "Icons": {
+      "name": "Icons",
+      "tile": "s",
+      "order": [
+        "ai-assistant.svg",
+        "ai-spark.svg",
+        "appointments.svg",
+        "branches.svg",
+        "calendar-check.svg",
+        "clinic.svg",
+        "clinical-records.svg",
+        "cloud-sync.svg",
+        "connectivity.svg",
+        "inventory.svg",
+        "logout.svg",
+        "messages.svg",
+        "notifications.svg",
+        "odontogram.svg",
+        "patients.svg",
+        "payments.svg",
+        "reports.svg",
+        "search.svg",
+        "security.svg",
+        "settings.svg",
+        "supplies.svg",
+        "support.svg",
+        "tooth.svg"
+      ],
+      "files": {
+        "ai-assistant.svg": {
+          "name": "ai-assistant.svg",
+          "blob": "05a705bcf6aa5516a02c111e389e3bc5",
+          "size": 372,
+          "type": "image/svg+xml"
+        },
+        "ai-spark.svg": {
+          "name": "ai-spark.svg",
+          "blob": "405ba8a243d979a9d9c173dab9b1d4c6",
+          "size": 370,
+          "type": "image/svg+xml"
+        },
+        "appointments.svg": {
+          "name": "appointments.svg",
+          "blob": "089490076caf29d9ccc16e28096b6111",
+          "size": 324,
+          "type": "image/svg+xml"
+        },
+        "branches.svg": {
+          "name": "branches.svg",
+          "blob": "30c2bd5f8984c4517eaf766252469185",
+          "size": 404,
+          "type": "image/svg+xml"
+        },
+        "calendar-check.svg": {
+          "name": "calendar-check.svg",
+          "blob": "c8e604ce8dd7a5e060720b17e0702a8b",
+          "size": 321,
+          "type": "image/svg+xml"
+        },
+        "clinic.svg": {
+          "name": "clinic.svg",
+          "blob": "3182e6f9b4721247ad59efb7be63b431",
+          "size": 352,
+          "type": "image/svg+xml"
+        },
+        "clinical-records.svg": {
+          "name": "clinical-records.svg",
+          "blob": "3328440afbdf9f281b46400ebd887ada",
+          "size": 333,
+          "type": "image/svg+xml"
+        },
+        "cloud-sync.svg": {
+          "name": "cloud-sync.svg",
+          "blob": "6432c37cb97cb3b436e368765af18e4b",
+          "size": 349,
+          "type": "image/svg+xml"
+        },
+        "connectivity.svg": {
+          "name": "connectivity.svg",
+          "blob": "921a9f042124014169453566398541f5",
+          "size": 333,
+          "type": "image/svg+xml"
+        },
+        "inventory.svg": {
+          "name": "inventory.svg",
+          "blob": "2ecf48dba796d4b596974bea5e11c18f",
+          "size": 295,
+          "type": "image/svg+xml"
+        },
+        "logout.svg": {
+          "name": "logout.svg",
+          "blob": "377ab1bd6aa466680853ac624d111411",
+          "size": 309,
+          "type": "image/svg+xml"
+        },
+        "messages.svg": {
+          "name": "messages.svg",
+          "blob": "efcdc1b3de6fee6d30ce0a2d9ff5c3bc",
+          "size": 388,
+          "type": "image/svg+xml"
+        },
+        "notifications.svg": {
+          "name": "notifications.svg",
+          "blob": "6b368813e60c51c73f2054f22200a629",
+          "size": 297,
+          "type": "image/svg+xml"
+        },
+        "odontogram.svg": {
+          "name": "odontogram.svg",
+          "blob": "f39285deb3fc20cd5a43d51b2742a400",
+          "size": 379,
+          "type": "image/svg+xml"
+        },
+        "patients.svg": {
+          "name": "patients.svg",
+          "blob": "2ec2cb912a95fc6b39f5e9c861589c37",
+          "size": 370,
+          "type": "image/svg+xml"
+        },
+        "payments.svg": {
+          "name": "payments.svg",
+          "blob": "0a9711ceea6e74dabaf16805ec517e1c",
+          "size": 302,
+          "type": "image/svg+xml"
+        },
+        "reports.svg": {
+          "name": "reports.svg",
+          "blob": "43886aedf57e48dfefe614388c8399eb",
+          "size": 300,
+          "type": "image/svg+xml"
+        },
+        "search.svg": {
+          "name": "search.svg",
+          "blob": "c1b5b2fc7733f9e33751d9884e36d443",
+          "size": 281,
+          "type": "image/svg+xml"
+        },
+        "security.svg": {
+          "name": "security.svg",
+          "blob": "5f7e9f19bac922954a9f6bb81e5c29a7",
+          "size": 304,
+          "type": "image/svg+xml"
+        },
+        "settings.svg": {
+          "name": "settings.svg",
+          "blob": "590a8220cf3fdc06644330c7b387254d",
+          "size": 510,
+          "type": "image/svg+xml"
+        },
+        "supplies.svg": {
+          "name": "supplies.svg",
+          "blob": "3e74eacb9c309f2da4c94175463d1489",
+          "size": 309,
+          "type": "image/svg+xml"
+        },
+        "support.svg": {
+          "name": "support.svg",
+          "blob": "288712c41da0f3cd34ae46024585eb0c",
+          "size": 392,
+          "type": "image/svg+xml"
+        },
+        "tooth.svg": {
+          "name": "tooth.svg",
+          "blob": "f1113c469c856f92a2f5e4aea5b85a09",
+          "size": 374,
+          "type": "image/svg+xml"
+        }
+      }
+    },
+    "Illustrations": {
+      "name": "Illustrations",
+      "tile": "l",
+      "order": [
+        "clinic-care.png",
+        "connectivity.png",
+        "dental-supplies.png",
+        "ai-assistant.png"
+      ],
+      "files": {
+        "clinic-care.png": {
+          "name": "clinic-care.png",
+          "blob": "5ea04f6cf65e327aaab4cea516969aa9",
+          "size": 136848,
+          "type": "image/png"
+        },
+        "connectivity.png": {
+          "name": "connectivity.png",
+          "blob": "d8f3e71ed71e95bfd11233199fe6a3df",
+          "size": 106890,
+          "type": "image/png"
+        },
+        "dental-supplies.png": {
+          "name": "dental-supplies.png",
+          "blob": "2f368bba4290dfaa0694d8b970f2c6e1",
+          "size": 115524,
+          "type": "image/png"
+        },
+        "ai-assistant.png": {
+          "name": "ai-assistant.png",
+          "blob": "843e70c33b3f43661bf71a8f56647154",
+          "size": 112932,
+          "type": "image/png"
+        }
+      }
+    },
+    "Reference": {
+      "name": "Reference",
+      "tile": "l",
+      "order": [
+        "holool-dental-doctors-and-team.png",
+        "reference-board-1.png",
+        "reference-board-2.png"
+      ],
+      "files": {
+        "holool-dental-doctors-and-team.png": {
+          "name": "holool-dental-doctors-and-team.png",
+          "blob": "6e828c5a579238d6a164cf83e1340c8c",
+          "size": 1988699,
+          "type": "image/png"
+        },
+        "reference-board-1.png": {
+          "name": "reference-board-1.png",
+          "blob": "995f21c9399e47b54c5efb004769ddf9",
+          "size": 1559728,
+          "type": "image/png"
+        },
+        "reference-board-2.png": {
+          "name": "reference-board-2.png",
+          "blob": "53c3993984da45475d9cc374c747df18",
+          "size": 1645810,
+          "type": "image/png"
+        }
+      }
+    },
+    "Odontogram": {
+      "name": "Odontogram",
+      "tile": "m",
+      "order": [
+        "jaw-occlusal.jpg",
+        "st-healthy.png",
+        "st-filling.png",
+        "st-cosmetic.png",
+        "st-rct.png",
+        "st-crown.png",
+        "st-temp.png",
+        "st-extracted.png"
+      ],
+      "files": {
+        "jaw-occlusal.jpg": {
+          "name": "jaw-occlusal.jpg",
+          "blob": "8e7d5cb5ae9ec3eea5c7b9fc719f9544",
+          "size": 76303,
+          "type": "image/jpeg"
+        },
+        "st-healthy.png": {
+          "name": "st-healthy.png",
+          "blob": "299abb4fe94154702ef5bbfcae82df1a",
+          "size": 17252,
+          "type": "image/png"
+        },
+        "st-filling.png": {
+          "name": "st-filling.png",
+          "blob": "a54e02e1f899847c03a6dee106824ad6",
+          "size": 19659,
+          "type": "image/png"
+        },
+        "st-cosmetic.png": {
+          "name": "st-cosmetic.png",
+          "blob": "57c423132faa28cb6bb1ebcb3785216a",
+          "size": 16561,
+          "type": "image/png"
+        },
+        "st-rct.png": {
+          "name": "st-rct.png",
+          "blob": "940165adb978b42bab97fb32d6ae4ce2",
+          "size": 19346,
+          "type": "image/png"
+        },
+        "st-crown.png": {
+          "name": "st-crown.png",
+          "blob": "3d0689d62ff58e0e10254cff2efc29c1",
+          "size": 19525,
+          "type": "image/png"
+        },
+        "st-temp.png": {
+          "name": "st-temp.png",
+          "blob": "dbc08ea9b0c31f8a57651ade7eab8f10",
+          "size": 12441,
+          "type": "image/png"
+        },
+        "st-extracted.png": {
+          "name": "st-extracted.png",
+          "blob": "3e3c73515f9c6d73b339493fb8baf793",
+          "size": 18989,
+          "type": "image/png"
+        }
+      }
+    }
+  },
+  "blobs": {},
+  "createdOnFiles": {
+    "at": "2026-12-10T11:23:22Z",
+    "v": 1
+  },
+  "docs": {
+    "sections": []
+  },
+  "groups": [
+    "Logos",
+    "Photos",
+    "Icons",
+    "Illustrations",
+    "Reference",
+    "Odontogram"
+  ],
+  "layout": "files",
+  "libraries": [],
+  "namespace": "HOLOOLDental",
+  "sections": {},
+  "title": "HOLOOL Dental",
+  "lastChange": {
+    "by": "Mohamed Mostafa",
+    "at": "2026-12-10T14:06:53Z",
+    "via": "Claude chat",
+    "note": "Real jaw image replaces the drawn tooth chart in the dashboard, patient app, website and flat odontogram; status lists use the tooth icons"
+  }
+}

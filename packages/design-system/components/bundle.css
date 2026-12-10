@@ -1,0 +1,85 @@
+/* HOLOOL Dental — shared UI styles. Load after tokens.css. Every value comes from a token. */
+.hd, .hd * { box-sizing: border-box; }
+.hd { font-family: var(--font-sans); font-size: 15px; line-height: 26px; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.hd svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hd svg.i.sm { width: 16px; height: 16px; }
+.hd svg.i.lg { width: 24px; height: 24px; }
+.hd [dir="ltr"] { unicode-bidi: isolate; }
+
+/* Logo: the mark is inline so it can sit on any surface */
+.logo { display: inline-flex; align-items: center; gap: 8px; font-size: 19px; line-height: 1; color: var(--ink); direction: ltr; }
+.logo svg { width: 30px; height: 30px; flex: none; }
+.logo span { font-family: "Inter", var(--font-sans); font-weight: 700; }
+.hd svg.i.fill { fill: currentColor; stroke: none; }
+.logo b { font-weight: 700; } .logo span { font-weight: 400; }
+.logo.on-ink { color: var(--on-ink); }
+
+/* Buttons: always pills */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 44px; padding: 0 20px; border-radius: var(--radius-full); border: 1.5px solid transparent; font: 600 14px/1 var(--font-sans); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.btn-ink { background: var(--primary); color: var(--on-ink); }
+.btn-brand { background: var(--surface-000); color: var(--primary); }
+.btn-outline { background: var(--surface-000); color: var(--ink); border-color: var(--line); }
+.btn-white { background: var(--surface-000); color: var(--ink); border: 1px solid var(--line); }
+.btn-on-ink { background: transparent; color: var(--on-ink); border-color: var(--on-ink-muted); }
+.btn-danger { background: var(--danger); color: var(--on-ink); }
+.btn-lg { height: 56px; padding: 0 28px; font-size: 16px; }
+.btn-sm { height: 36px; padding: 0 14px; font-size: 13px; }
+.btn-icon { width: 44px; padding: 0; } .btn-icon.btn-sm { width: 36px; }
+.btn:focus-visible, .field:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.it { width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--brand); color: var(--primary); display: grid; place-items: center; flex: none; }
+
+/* Fields */
+.field { display: flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 16px; border-radius: var(--radius-sm); background: var(--surface-000); color: var(--ink-muted); font-size: 14px; border: 1px solid var(--line); }
+.field.outlined { border-color: var(--line-strong); border-radius: var(--radius-md); }
+
+/* Cards: white with a light grey border and a soft shadow, as in the kit */
+.hd .ic svg.i { color: var(--primary); }
+.card { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-card); border-radius: var(--radius-lg); padding: var(--space-5); }
+.card.mint { background: var(--brand); border-color: transparent; box-shadow: none; }
+.card.dark { background: var(--primary); color: var(--on-ink); border-color: transparent; box-shadow: none; }
+.card.flat { box-shadow: none; }
+.card-t { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
+.muted { color: var(--ink-muted); }
+.card.dark .muted { color: var(--on-ink-muted); }
+.fig { font-size: 40px; line-height: 48px; font-weight: 700; letter-spacing: -0.8px; }
+.link { color: var(--primary); font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Chips: a word, sometimes a dot */
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--radius-full); font: 500 12px/1 var(--font-sans); white-space: nowrap; background: var(--surface-200); color: var(--ink); }
+.chip.dot::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: currentColor; }
+.chip-mint { background: var(--success-tint); color: var(--success); }
+.chip-blue { background: var(--brand); color: var(--brand-strong); }
+.chip-sky { background: var(--sky-tint); color: var(--sky); }
+.chip-violet { background: var(--violet-tint); color: var(--violet); }
+.chip-warning { background: var(--warning-tint); color: var(--warning); }
+.chip-danger { background: var(--danger-tint); color: var(--danger); }
+.chip-ink { background: var(--primary); color: var(--on-ink); }
+.chip-white { background: var(--surface-000); color: var(--ink); border: 1px solid var(--line); }
+
+/* Avatars: a photo when there is one, initials on ink when not */
+.av { width: 40px; height: 40px; border-radius: var(--radius-full); display: inline-grid; place-items: center; flex: none; font: 600 14px/1 var(--font-sans); background: var(--brand); color: var(--brand-strong); object-fit: cover; }
+.av.sm { width: 32px; height: 32px; font-size: 12px; }
+.av.lg { width: 52px; height: 52px; font-size: 17px; }
+.av.light { background: var(--surface-200); color: var(--ink); }
+.av.mint { background: var(--primary); color: var(--on-ink); }
+
+/* Segmented control */
+.seg { display: inline-flex; padding: 4px; background: var(--surface-200); border-radius: var(--radius-full); }
+.seg span { padding: 6px 16px; border-radius: var(--radius-full); font-size: 13px; line-height: 20px; color: var(--ink-muted); font-weight: 500; text-align: center; white-space: nowrap; }
+.seg span.on { background: var(--surface-000); color: var(--ink); box-shadow: var(--shadow-card); font-weight: 600; }
+
+/* Rows separated by hairlines */
+.rows > * { display: flex; align-items: center; gap: var(--space-3); padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rows > *:last-child { border-bottom: 0; }
+.grow { flex: 1; min-width: 0; }
+
+/* Tooth chart (odontogram): teeth sit on the real arch, numbered in FDI */
+.odo { display: block; width: 100%; height: auto; }
+.odo .t { fill: var(--surface-000); stroke: var(--line-strong); stroke-width: 1.5; }
+.odo .t.ok { fill: var(--success-tint); stroke: var(--success); }
+.odo .t.plan { fill: var(--brand); stroke: var(--primary); }
+.odo .t.need { fill: var(--danger-tint); stroke: var(--danger); }
+.odo .t.gone { fill: none; stroke-dasharray: 3 3; }
+.odo .t.now { fill: var(--primary); stroke: var(--primary); }
+.odo text { font: 500 9px var(--font-sans); fill: var(--ink-muted); text-anchor: middle; dominant-baseline: central; }
+.odo.bare .t { stroke: none; }

@@ -1,0 +1,13 @@
+{
+  "name": "holool-dental",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @holool/api dev",
+    "dev:web": "pnpm --filter @holool/web dev",
+    "db:migrate": "pnpm --filter @holool/api db:migrate",
+    "db:seed": "pnpm --filter @holool/api db:seed",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
