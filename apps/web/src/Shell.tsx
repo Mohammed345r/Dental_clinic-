@@ -25,6 +25,8 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
     { to: '/messages', label: 'messages', icon: 'messages', show: can('ENG-REM') },
     { to: '/insurance', label: 'insurance', icon: 'insurance', show: can('RCM-RAILS') },
+    { to: '/lab', label: 'lab', icon: 'tooth', show: can('OPS-LAB') },
+    { to: '/finance', label: 'finance', icon: 'finance', show: can('OPS-COMM') || (owner && (can('OPS-COST') || can('RCM-ORTHO'))) },
     { to: '/inventory', label: 'inventory', icon: 'inventory', show: can('OPS-INV') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },

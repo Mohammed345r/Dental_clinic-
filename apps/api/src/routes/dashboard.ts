@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { clinic } from '../http/guards.js';
 import { wallClock, zonedToUtc } from '../domain/time.js';
+import { labFlag } from '../domain/operations.js';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -50,6 +51,15 @@ export async function dashboardRoutes(app: FastifyInstance) {
           WHERE p.is_active AND ($2 OR EXISTS (SELECT 1 FROM patient_branches pb WHERE pb.patient_id = p.id AND pb.branch_id = ANY($1::uuid[])))) b
           WHERE balance > 0`, [ctx.visibleBranchIds, ctx.isOwner])).rows[0];
       out.owing = { patients: ow.patients, amount: r2(Number(ow.amount)) };
+    }
+    if (ctx.modules.has('OPS-LAB')) {
+      // FR-LAB-02: work not back from the lab after its due date, or with the fitting two days away.
+      const open = (await db.query(
+        `SELECT l.status, l.due_date, lower(a.during) AS fit_at FROM lab_cases l
+           LEFT JOIN appointments a ON a.id = l.fit_appointment_id AND a.status NOT IN ('cancelled', 'no_show')
+          WHERE l.branch_id = $1 AND l.status IN ('sent', 'at_lab')`, [ctx.branchId])).rows;
+      const flags = open.map((c) => labFlag(c));
+      out.lab = { open: open.length, overdue: flags.filter((f) => f === 'overdue').length, fit_soon: flags.filter((f) => f === 'fit_soon').length };
     }
     if (ctx.modules.has('TPL-PLAN')) {
       const r = (await db.query(

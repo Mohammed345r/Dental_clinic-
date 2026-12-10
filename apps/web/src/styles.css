@@ -751,3 +751,4 @@ rect.fnd-draft { fill: none; stroke: #a78bfa; stroke-dasharray: 4 3; }
 a.banner { text-decoration: none; }
 .tbl tr.clickable { cursor: pointer; }
 .tbl tr.clickable:hover td { background: var(--brand); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

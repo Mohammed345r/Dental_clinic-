@@ -96,6 +96,12 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
     { code: 'ADDON-VOICE', en: 'Arabic AI voice receptionist', ar: 'موظف استقبال صوتي', module_code: 'ENG-VOICE', p: price(1200, 200, 200, 55) },
     { code: 'ADDON-TELE', en: 'Tele-dentistry', ar: 'الاستشارة عن بعد', module_code: 'ENG-TELE', p: price(600, 100, 100, 28) },
     { code: 'ADDON-HOME', en: 'Home visit requests', ar: 'طلبات الزيارة المنزلية', module_code: 'ENG-HOME', p: price(400, 70, 70, 18) },
+    // Optional modules a package does not include can be bought on their own (FR-PKG-08).
+    { code: 'ADDON-DENY', en: 'Denial queue & AI appeals', ar: 'قائمة الرفض والتظلم الذكي', module_code: 'RCM-DENY', p: price(500, 85, 85, 24) },
+    { code: 'ADDON-AIC', en: 'AI insurance coordinator', ar: 'منسق التأمين الذكي', module_code: 'RCM-AIC', p: price(400, 70, 70, 18) },
+    { code: 'ADDON-ORTHO', en: 'Ortho instalment accounting', ar: 'محاسبة أقساط التقويم', module_code: 'RCM-ORTHO', p: price(300, 50, 50, 14) },
+    { code: 'ADDON-COMM', en: 'Dentist commission & payroll', ar: 'عمولات الأطباء والرواتب', module_code: 'OPS-COMM', p: price(400, 70, 70, 18) },
+    { code: 'ADDON-COST', en: 'True cost per procedure', ar: 'التكلفة الحقيقية لكل إجراء', module_code: 'OPS-COST', p: price(300, 50, 50, 14) },
   ];
   for (const a of addons) {
     await db.query(

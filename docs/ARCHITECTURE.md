@@ -91,7 +91,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
-| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | In progress: e-invoicing and local payments (§20), insurance (§21) done |
+| 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
@@ -378,3 +378,34 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   to the payer. The report gives the denial rate by payer, reason or dentist for the last six months.
 - **Coordinator** (FR-AIC-01, RCM-AIC). Questions about a patient's policy are answered from the payer's
   rules and policy document only, with the lines used.
+
+## 22. Phase 4c: lab cases, commission, true cost, orthodontic contracts (OPS-LAB, OPS-COMM, OPS-COST, RCM-ORTHO)
+
+Migration `017_operations.sql`; pure rules in `domain/operations.ts`, queries in `services/operations.ts`, routes in `routes/operations.ts`.
+
+**Lab cases (OPS-LAB).** A case (`LAB-000001`) belongs to a patient, a dentist and optionally a plan item. When the item is completed the case is linked to its charge. Status moves `sent → at_lab → returned → fitted`; `returned → at_lab` sends it back, and `cancelled` is allowed until it returns. Every move is an event. A case is flagged `overdue` after its due date and `fit_soon` when the fit visit is within two days of the due date. Both flags show in the lab list, the dashboard banner and the patient's lab tab. A remake opens a new case pointing to the old one, with a reason (fit, shade, contact, breakage, other). This gives a remake rate per lab.
+
+**Commission (OPS-COMM).** Each charge now carries `dentist_id` (the plan's dentist, otherwise whoever posted it). One scheme per dentist, chosen from:
+- `production`: percentage of what was billed.
+- `collection`: percentage of what was collected. Receipts and insurer payments are matched to charges oldest first, up to the end of the month.
+- `per_procedure`: a fixed amount per procedure code, plus a default.
+- `salary_plus`: a fixed salary plus a percentage.
+
+Lab cost is deducted from the base when the scheme says so. Lab cost is the case linked to the charge or plan item; a case linked to neither is deducted in the month it came back. The monthly statement lists each line: procedure, lab, orthodontic revenue recognised, salary. A dentist sees only their own statement; the owner sees all of them. When the month is over, closing it freezes a copy and the copy is served from then on. The owner can export the month as CSV for payroll.
+
+**True cost (OPS-COST).** For each completed procedure, cost is the sum of:
+- materials actually issued (stock movements × unit cost, falling back to the latest batch cost);
+- lab cost;
+- the dentist's share under their scheme;
+- chair time (`default_minutes` × the chair-hour rate set in Settings).
+
+Margin is reported by procedure, dentist or branch for any date range. Orthodontic instalments are left out so the contract is not counted twice.
+
+**Orthodontic contracts (RCM-ORTHO).** A contract (`ORT-000001`) has a total, a down payment and N monthly instalments over a treatment length. The last instalment absorbs rounding. Billing:
+- Instalments that are due are posted as charges by the 60-second worker. Creating a contract posts whatever is already due.
+- Completing a contract bills the rest.
+- Cancelling deletes the instalments not yet billed.
+
+Revenue is recognised straight-line over the treatment months, separately from billing. A completed contract recognises the rest in its last month; a cancelled one recognises only what was billed. The report per month shows billed, recognised and deferred revenue.
+
+**Packaging.** Lab cases are in every package that has OPS-LAB. Commission, true cost and orthodontic contracts are add-ons (ADDON-COMM, ADDON-COST, ADDON-ORTHO), as are denial management and the insurance Q&A (ADDON-DENY, ADDON-AIC). The Group package includes them all. Every route checks the module and returns `module_not_subscribed` otherwise.

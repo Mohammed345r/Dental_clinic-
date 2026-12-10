@@ -18,6 +18,7 @@ interface Dash {
   revenue: { month: string; amount: number; previous: number; series: number[] } | null;
   plans: { accepted: number; declined: number; waiting: number; rate: number | null } | null;
   owing: { patients: number; amount: number } | null;
+  lab?: { open: number; overdue: number; fit_soon: number } | null;
 }
 interface Dentist { id: string; name: string; specialty: string | null }
 
@@ -135,6 +136,16 @@ export function HomePage() {
             </div>
           ))}</div>
         </section>
+      )}
+
+      {dash?.lab && dash.lab.overdue + dash.lab.fit_soon > 0 && (
+        <div className="banner warning" role="status">
+          <Icon name="tooth" size="sm" />
+          <b className="grow">{t('lab_alert')}</b>
+          {dash.lab.overdue > 0 && <span className="chip chip-danger">{t('lf_overdue')} {dash.lab.overdue}</span>}
+          {dash.lab.fit_soon > 0 && <span className="chip chip-warning">{t('lf_fit_soon')} {dash.lab.fit_soon}</span>}
+          <Link to="/lab?status=late" className="btn btn-sm btn-outline">{t('lab_review')}</Link>
+        </div>
       )}
 
       <div className="bento">

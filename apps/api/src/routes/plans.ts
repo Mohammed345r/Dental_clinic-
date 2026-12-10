@@ -90,9 +90,12 @@ async function completeProcedure(db: Db, ctx: ClinicCtx, patientId: string, x: {
     await writeChart(db, ctx, patientId, { tooth: x.tooth, surfaces: x.surfaces, condition: p.chart_condition, state: 'done', procedure_id: p.id, plan_item_id: x.plan_item_id });
   }
   const charge = (await db.query(
-    `INSERT INTO charges (tenant_id, patient_id, branch_id, plan_item_id, procedure_id, description, tooth, amount, posted_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    `INSERT INTO charges (tenant_id, patient_id, branch_id, plan_item_id, procedure_id, description, tooth, amount, posted_by, dentist_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, coalesce((SELECT tp.dentist_id FROM plan_items pi JOIN plan_options po ON po.id = pi.option_id
+       JOIN treatment_plans tp ON tp.id = po.plan_id WHERE pi.id = $4), $9)) RETURNING *`,
     [ctx.tenantId, patientId, ctx.branchId, x.plan_item_id, p.id, p.name_en, x.tooth, x.amount, ctx.userId])).rows[0];
+  // The lab work made for this procedure now belongs to it (its cost comes off the commission and the margin).
+  if (x.plan_item_id) await db.query('UPDATE lab_cases SET charge_id = $2 WHERE plan_item_id = $1 AND charge_id IS NULL', [x.plan_item_id, charge.id]);
   // FR-ODO-05: the procedure's bill of materials leaves the branch stock.
   if (ctx.ent.modules.has('OPS-INV')) await deductMaterials(db, { tenantId: ctx.tenantId, userId: ctx.userId, branchId: ctx.branchId }, p.id, charge.id);
   return charge;

@@ -28,11 +28,13 @@ if (config.outboxWorker) {
 if (config.outboxWorker) {
   const { processEinvoices } = await import('./services/einvoice.js');
   const { pollClaims, checkUpcoming } = await import('./services/insurance.js');
+  const { postDueInstalments } = await import('./services/operations.js');
   const { withPlatform } = await import('./db/tx.js');
   setInterval(() => {
     processEinvoices().catch((e) => app.log.error(e, 'einvoice worker'));
     // FR-RAIL-03: claim answers from the rails; FR-ELG-01: eligibility before the next two days' visits.
     pollClaims().catch((e) => app.log.error(e, 'claims worker'));
     withPlatform((db) => checkUpcoming(db)).catch((e) => app.log.error(e, 'eligibility worker'));
+    withPlatform((db) => postDueInstalments(db)).catch((e) => app.log.error(e, 'ortho instalments worker'));
   }, 60_000).unref();
 }

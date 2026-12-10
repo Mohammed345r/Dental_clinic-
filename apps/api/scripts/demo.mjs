@@ -187,4 +187,23 @@ const claimable = await O('GET', `/clinic/patients/${mona}/claimable`);
 const claim = await O('POST', `/clinic/patients/${mona}/claims`, { kind: 'claim', charge_ids: claimable.map((c) => c.id) });
 if (claim.clean) await O('POST', `/clinic/claims/${claim.id}/submit`, {});
 
+// Phase 4c: the optional modules bought as add-ons, lab work for Mona's crown, dentist pay, chair cost and an aligner contract.
+for (const code of ['ADDON-DENY', 'ADDON-AIC', 'ADDON-ORTHO', 'ADDON-COMM', 'ADDON-COST']) await O('POST', '/clinic/subscription/addons', { addon_code: code });
+const crownItem = pv.options[0].items.find((i) => i.code === 'CRN-ZR');
+const fitDay = ymdAt(ahead);
+const fitVisit = await O('POST', '/clinic/schedule/appointments', { patient_id: mona, dentist_id: me.user.id, chair: 1, starts_at: at(fitDay, '17:00'), procedure_id: P('CRN-ZR'), minutes: 30 });
+const crownLab = await O('POST', `/clinic/patients/${mona}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'تاج زيركون', teeth: ['16'], shade: 'A2', due_date: fitDay, fit_appointment_id: fitVisit.id, cost: 900, invoice_ref: 'NL-2291', plan_item_id: crownItem.id });
+await O('POST', `/clinic/lab-cases/${crownLab.id}/status`, { status: 'at_lab' });
+const yesterday = ymdAt(-1);
+const implLab = await O('POST', `/clinic/patients/${pts[5].id}/lab-cases`, { lab_name: 'معمل النيل للأسنان', work: 'دعامة وتاج على زرعة', teeth: ['46'], due_date: yesterday, cost: 1800, dentist_id: karim });
+void implLab;
+const guard = await O('POST', `/clinic/patients/${pts[2].id}/lab-cases`, { lab_name: 'معمل سمارت', work: 'واقي ليلي', cost: 350, dentist_id: hala });
+await O('POST', `/clinic/lab-cases/${guard.id}/status`, { status: 'returned', note: 'اتراجع على الموديل' });
+await O('PUT', `/clinic/commission/schemes/${me.user.id}`, { basis: 'production', pct: 35, deduct_lab: true });
+await O('PUT', `/clinic/commission/schemes/${karim}`, { basis: 'salary_plus', pct: 15, salary: 8000, deduct_lab: true });
+await O('PUT', `/clinic/commission/schemes/${hala}`, { basis: 'collection', pct: 40, deduct_lab: true });
+await O('PUT', '/clinic/settings/costing', { chair_hour: 450 });
+const twoMonthsAgo = (() => { const d = new Date(); d.setUTCMonth(d.getUTCMonth() - 2); return d.toISOString().slice(0, 10); })();
+await O('POST', `/clinic/patients/${pts[6].id}/ortho`, { kind: 'aligners', title: 'تقويم شفاف للفكين', dentist_id: hala, contract_value: 24000, down_payment: 4000, instalments: 20, months: 18, start_date: twoMonthsAgo });
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));
