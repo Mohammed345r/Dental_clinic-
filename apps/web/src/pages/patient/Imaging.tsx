@@ -1,7 +1,9 @@
 /**
  * The patient's images (FRD 6.2, 6.3): upload from the computer or phone camera, a timeline, and a
  * viewer with zoom, brightness/contrast, invert, measurement in mm, calibration, annotations and
- * side-by-side comparison of two dates (FR-CLD-03).
+ * side-by-side comparison of two dates (FR-CLD-03). Radiographs are read by the AI layer (FR-AIX-01..03):
+ * proposed findings are drawn on the image and nothing reaches the chart until the dentist accepts it;
+ * the quality check (FR-IQC-01) suggests a retake, which is uploaded linked to the original.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent as RWheelEvent } from 'react';
 import { api, ApiError, session } from '../../api';
@@ -20,10 +22,20 @@ export interface Img {
   width: number | null; height: number | null; pixel_spacing_mm: number | null; branch: string; source: string; device: string | null;
   dicom: Record<string, string | number> | null; annotations: Ann[]; note: string | null; has_preview: boolean; uploaded_by_name: string | null;
   urls: { original: string; preview?: string; thumb?: string };
+  ai_status: 'pending' | 'done' | 'failed' | 'unavailable' | null; quality: Quality | null; retake_of: string | null; findings_open: number;
+}
+interface Quality { issues: { code: string; severity: 'minor' | 'retake'; note: string }[]; retake_suggested: boolean }
+const FKINDS = ['caries', 'bone_loss', 'periapical_lesion', 'calculus', 'restoration', 'crown', 'root_canal', 'implant', 'missing'] as const;
+const SURF = ['M', 'O', 'D', 'B', 'L'] as const;
+const RADIOGRAPH = ['bitewing', 'periapical', 'panoramic', 'cephalometric'];
+type Box = { x: number; y: number; w: number; h: number };
+interface Finding {
+  id: string; kind: string; tooth: string | null; surfaces: string[]; box: Box; confidence: number | null; severity: string | null; note: string | null;
+  source: 'ai' | 'dentist'; status: 'proposed' | 'accepted' | 'rejected'; edited: boolean; decided_by_name: string | null; chart_entry_ids: string[];
 }
 
-async function uploadFile(patientId: string, f: File, kind: string) {
-  const q = new URLSearchParams({ name: f.name, ...(kind ? { kind } : {}), client_ref: `web-${f.name}-${f.size}-${f.lastModified}` });
+async function uploadFile(patientId: string, f: File, kind: string, retakeOf?: string) {
+  const q = new URLSearchParams({ name: f.name, ...(kind ? { kind } : {}), ...(retakeOf ? { retake_of: retakeOf } : {}), client_ref: `web-${f.name}-${f.size}-${f.lastModified}` });
   const res = await fetch(`/v1/clinic/patients/${patientId}/images?${q}`, {
     method: 'POST', body: f,
     headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${session.token}`, ...(session.branch ? { 'x-branch-id': session.branch } : {}) },
@@ -45,6 +57,11 @@ export function ImagingTab({ patient }: { patient: Patient }) {
   const camRef = useRef<HTMLInputElement>(null);
   const load = () => api<Img[]>(`/clinic/patients/${patient.id}/images`).then(setList).catch(fail);
   useEffect(() => { load(); }, [patient.id]);
+  // Readings finish in the background: refresh until none is pending.
+  useEffect(() => {
+    if (!list?.some((i) => i.ai_status === 'pending')) return;
+    const h = setTimeout(load, 3000); return () => clearTimeout(h);
+  }, [list]);
 
   async function send(files: FileList | File[] | null) {
     const arr = Array.from(files ?? []);
@@ -100,7 +117,13 @@ export function ImagingTab({ patient }: { patient: Patient }) {
                   {i.urls.thumb ? <img src={i.urls.thumb} alt="" loading="lazy" /> : <span className="img-ph"><Icon name={i.format === 'stl' || i.format === 'ply' || i.format === 'obj' ? 'tooth' : 'clinical-records'} size="lg" /><span className="caption ltr">{i.format.toUpperCase()}</span></span>}
                 </button>
                 <label className="img-pick" title={t('img_compare')}><input type="checkbox" checked={picked.includes(i.id)} onChange={() => toggle(i.id)} aria-label={`${t('img_compare')} ${i.original_name}`} /></label>
-                <div className="img-meta"><span className="chip">{t(`ik_${i.kind}` as Key)}</span>{i.teeth.length > 0 && <span className="caption num">{i.teeth.join(' ')}</span>}</div>
+                <div className="img-meta"><span className="chip">{t(`ik_${i.kind}` as Key)}</span>
+                  <span className="row" style={{ gap: 4 }}>
+                    {i.quality?.retake_suggested && <span className="chip chip-warning" title={t('qc_retakeSuggested')}>{t('qc_retake')}</span>}
+                    {i.ai_status === 'pending' && <span className="chip" title={t('aix_pending')}><Icon name="ai-spark" size="sm" />…</span>}
+                    {i.findings_open > 0 && <span className="chip chip-violet" title={t('aix_open')}><Icon name="ai-spark" size="sm" /><span className="num">{i.findings_open}</span></span>}
+                    {i.teeth.length > 0 && <span className="caption num">{i.teeth.join(' ')}</span>}
+                  </span></div>
               </div>
             ))}
           </div>
@@ -112,10 +135,10 @@ export function ImagingTab({ patient }: { patient: Patient }) {
   );
 }
 
-type Tool = 'pan' | 'line' | 'arrow' | 'text' | 'calibrate';
+type Tool = 'pan' | 'line' | 'arrow' | 'text' | 'calibrate' | 'finding';
 
 function Viewer({ imgs, onClose, onChanged }: { imgs: Img[]; onClose: () => void; onChanged: () => void }) {
-  const { t } = useApp();
+  const { t, can, readOnly } = useApp();
   const [tool, setTool] = useState<Tool>('pan');
   const [adj, setAdj] = useState({ b: 100, c: 100, inv: false });
   const [active, setActive] = useState(imgs[0].id);
@@ -123,7 +146,8 @@ function Viewer({ imgs, onClose, onChanged }: { imgs: Img[]; onClose: () => void
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, []);
-  const tools: [Tool, Key, string][] = [['pan', 'img_pan', 'move'], ['line', 'img_measure', 'ruler'], ['arrow', 'img_arrow', 'arrow'], ['text', 'img_text', 'text'], ['calibrate', 'img_calibrate', 'target']];
+  const tools: [Tool, Key, string][] = [['pan', 'img_pan', 'move'], ['line', 'img_measure', 'ruler'], ['arrow', 'img_arrow', 'arrow'], ['text', 'img_text', 'text'], ['calibrate', 'img_calibrate', 'target'],
+    ...(can('IMG-AIX') && !readOnly ? [['finding', 'aix_mark', 'ai-spark'] as [Tool, Key, string]] : [])];
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={t('img_viewer')}>
       <div className="viewer-bar">
@@ -148,14 +172,55 @@ function Viewer({ imgs, onClose, onChanged }: { imgs: Img[]; onClose: () => void
   );
 }
 
+const fs_ = (s: number) => 13 / s;
 const dist = (a: { x1: number; y1: number; x2: number; y2: number }) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1);
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
   img: Img; tool: Tool; adj: { b: number; c: number; inv: boolean }; active: boolean; onFocus: () => void; onChanged: () => void; onRemoved: () => void;
 }) {
-  const { t, fail, toast, readOnly, locale } = useApp();
+  const { t, fail, toast, readOnly, locale, can } = useApp();
   const W = img.width ?? 1000, H = img.height ?? 1000;
+  const aix = can('IMG-AIX') && img.has_preview;
+  const [finds, setFs] = useState<Finding[] | null>(null);
+  const [ai, setAi] = useState({ status: img.ai_status, quality: img.quality });
+  const [showAi, setShowAi] = useState(true);
+  const [hot, setHot] = useState<string | null>(null);
+  const [form, setForm] = useState<null | { id?: string; box: Box; kind: string; tooth: string; surfaces: string[] }>(null);
+  const retakeRef = useRef<HTMLInputElement>(null);
+  async function loadAi() {
+    if (!aix) return;
+    const [i, f] = await Promise.all([api<Img>(`/clinic/images/${img.id}`), api<Finding[]>(`/clinic/images/${img.id}/findings`)]);
+    setAi({ status: i.ai_status, quality: i.quality }); setFs(f);
+  }
+  useEffect(() => { loadAi().catch(fail); }, [img.id]);
+  useEffect(() => {
+    if (ai.status !== 'pending') return;
+    const h = setTimeout(() => loadAi().catch(() => {}), 2500); return () => clearTimeout(h);
+  }, [ai.status, finds]);
+  async function decide(f: Finding, body: Record<string, unknown>) {
+    try {
+      const r = await api<Finding>(`/clinic/findings/${f.id}`, { method: 'PATCH', body });
+      if (r.status === 'accepted' && f.status !== 'accepted') toast(r.chart_entry_ids.length ? t('aix_charted') : t('aix_accepted'));
+      await loadAi(); onChanged();
+    } catch (x) { fail(x); }
+  }
+  async function saveForm() {
+    if (!form) return;
+    const body = { kind: form.kind, tooth: form.tooth.trim() || null, surfaces: form.surfaces, box: form.box };
+    try {
+      if (form.id) await api(`/clinic/findings/${form.id}`, { method: 'PATCH', body });
+      else { const r = await api<Finding>(`/clinic/images/${img.id}/findings`, { method: 'POST', body }); toast(r.chart_entry_ids.length ? t('aix_charted') : t('saved')); }
+      setForm(null); await loadAi(); onChanged();
+    } catch (x) { fail(x); }
+  }
+  async function reread() {
+    try { await api(`/clinic/images/${img.id}/analyze`, { method: 'POST', body: {} }); setAi((a) => ({ ...a, status: 'pending' })); } catch (x) { fail(x); }
+  }
+  async function retake(file: File | undefined) {
+    if (!file) return;
+    try { await uploadFile(img.patient_id, file, img.kind, img.id); toast(t('qc_retakeSaved')); onChanged(); } catch (x) { fail(x); }
+  }
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ s: 1, x: 0, y: 0 });
   const [anns, setAnns] = useState<Ann[]>(img.annotations ?? []);
@@ -203,6 +268,11 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
     const d = draft; setDraft(null);
     if (dist(d) * view.s < 6) return;
     if (tool === 'calibrate') { setAsk({ kind: 'calibrate', px: dist(d) }); setAskVal(''); return; }
+    if (tool === 'finding') {
+      const b = { x: Math.max(0, Math.min(d.x1, d.x2)), y: Math.max(0, Math.min(d.y1, d.y2)), w: Math.abs(d.x2 - d.x1), h: Math.abs(d.y2 - d.y1) };
+      setForm({ box: { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) }, kind: 'caries', tooth: img.teeth[0] ? String(img.teeth[0]) : '', surfaces: [] });
+      return;
+    }
     if (tool === 'line' || tool === 'arrow') { setAnns((a) => [...a, { type: tool, id: uid(), ...d }]); dirty.current = true; }
   }
   const mm = (px: number) => spacing ? `${(px * spacing).toFixed(1)} ${t('mmUnit')}` : `${Math.round(px)} px`;
@@ -235,7 +305,14 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
             : <div className="noprev" style={{ width: W, height: H }}><Icon name="clinical-records" size="lg" /><span>{t('img_noPreview')}</span></div>}
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="ann" aria-hidden="true">
             <defs><marker id={`ah-${img.id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#facc15" /></marker></defs>
-            {[...anns, ...(draft ? [{ type: tool === 'arrow' ? 'arrow' : 'line', id: 'draft', ...draft } as Ann] : [])].map((a) => a.type === 'text' ? (
+            {aix && showAi && (finds ?? []).filter((f) => f.status !== 'rejected').map((f) => (
+              <g key={f.id} className={`fnd fnd-${f.status} ${hot === f.id ? 'hot' : ''}`}>
+                <rect x={f.box.x} y={f.box.y} width={f.box.w} height={f.box.h} strokeWidth={sw * (hot === f.id ? 2 : 1)} rx={4 / view.s} />
+                <text x={f.box.x} y={f.box.y - 5 / view.s} fontSize={fs_(view.s)} className="fnd-t">{f.tooth ? `${f.tooth} · ` : ''}{t(`fk_${f.kind}` as Key)}</text>
+              </g>
+            ))}
+            {draft && tool === 'finding' && <rect className="fnd fnd-draft" x={Math.min(draft.x1, draft.x2)} y={Math.min(draft.y1, draft.y2)} width={Math.abs(draft.x2 - draft.x1)} height={Math.abs(draft.y2 - draft.y1)} strokeWidth={sw} />}
+            {[...anns, ...(draft && tool !== 'finding' ? [{ type: tool === 'arrow' ? 'arrow' : 'line', id: 'draft', ...draft } as Ann] : [])].map((a) => a.type === 'text' ? (
               <text key={a.id} x={a.x} y={a.y} fontSize={fs * 1.1} className="ann-t">{a.label}</text>
             ) : (
               <g key={a.id}>
@@ -261,6 +338,53 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
           {' · '}<span className="num">{anns.length}</span> {t('img_marks')}
           {anns.length > 0 && !readOnly && <> · <button type="button" className="link" onClick={() => { setAnns((a) => a.slice(0, -1)); dirty.current = true; }}>{t('img_undo')}</button></>}
         </div>
+        {aix && (RADIOGRAPH.includes(img.kind) || (finds?.length ?? 0) > 0) && (
+          <section className="aix stack" aria-labelledby={`aix-${img.id}`}>
+            <div className="row" style={{ gap: 8 }}>
+              <Icon name="ai-spark" size="sm" /><b className="grow" id={`aix-${img.id}`}>{t('aix_title')}</b>
+              <label className="row caption" style={{ gap: 4 }}><input type="checkbox" checked={showAi} onChange={(e) => setShowAi(e.target.checked)} />{t('aix_show')}</label>
+            </div>
+            {ai.quality && ai.quality.issues.length > 0 && (
+              <div className={`banner ${ai.quality.retake_suggested ? 'warning' : ''} stack`} style={{ gap: 6 }} role="status">
+                {ai.quality.issues.map((q) => <span key={q.code} className="caption"><b>{t(`qc_${q.code}` as Key)}</b>{q.note ? ` — ${q.note}` : ''}</span>)}
+                {ai.quality.retake_suggested && !readOnly && <>
+                  <button type="button" className="btn btn-ink btn-sm" style={{ alignSelf: 'start' }} onClick={() => retakeRef.current?.click()}>{t('qc_retake')}</button>
+                  <input ref={retakeRef} type="file" hidden accept=".dcm,.dicom,image/*" onChange={(e) => { retake(e.target.files?.[0]); e.target.value = ''; }} />
+                </>}
+              </div>
+            )}
+            <p className="caption muted" style={{ margin: 0 }} aria-live="polite">
+              {ai.status === 'pending' ? t('aix_pending') : ai.status === 'failed' ? t('aix_failed') : ai.status === 'unavailable' ? t('aix_off')
+                : finds && !finds.length ? t('aix_none') : null}
+              {(ai.status === 'failed' || ai.status === 'done') && !readOnly && <> <button type="button" className="link" onClick={reread}>{t('aix_reread')}</button></>}
+            </p>
+            {finds && finds.length > 0 && <ul className="fnd-list">
+              {finds.map((f) => (
+                <li key={f.id} className={`fnd-row ${f.status}`} onMouseEnter={() => setHot(f.id)} onMouseLeave={() => setHot(null)} onFocus={() => setHot(f.id)}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <span className={`chip ${f.status === 'accepted' ? 'chip-mint' : f.status === 'rejected' ? '' : 'chip-violet'}`}>{t(`fs_${f.status}` as Key)}</span>
+                    <b className="grow">{t(`fk_${f.kind}` as Key)}</b>
+                    {f.tooth && <bdi dir="ltr" className="num">{f.tooth}{f.surfaces.length ? ` ${f.surfaces.join('')}` : ''}</bdi>}
+                  </div>
+                  <div className="caption muted">
+                    {f.source === 'ai' ? <>{t('aix_confidence')} <span className="num">{Math.round((f.confidence ?? 0) * 100)}%</span></> : t('aix_byDentist')}
+                    {f.edited ? ` · ${t('aix_edited')}` : ''}{f.decided_by_name && f.status !== 'proposed' ? ` · ${f.decided_by_name}` : ''}
+                  </div>
+                  {f.note && <div className="caption">{f.note}</div>}
+                  {!readOnly && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {f.status === 'proposed' && <>
+                      <button type="button" className="btn btn-ink btn-sm" onClick={() => decide(f, { status: 'accepted' })}><Icon name="check" size="sm" />{t('aix_accept')}</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => decide(f, { status: 'rejected' })}>{t('aix_reject')}</button>
+                      <button type="button" className="link" onClick={() => setForm({ id: f.id, box: f.box, kind: f.kind, tooth: f.tooth ?? '', surfaces: f.surfaces })}>{t('edit')}</button>
+                    </>}
+                    {f.status !== 'proposed' && <button type="button" className="link" onClick={() => decide(f, { status: 'proposed' })}>{t('aix_undo')}</button>}
+                  </div>}
+                </li>
+              ))}
+            </ul>}
+            <p className="caption muted" style={{ margin: 0 }}>{t('aix_disclaimer')}</p>
+          </section>
+        )}
         {img.dicom && <dl className="kvs caption">
           {(['modality', 'manufacturer', 'model', 'patient_name', 'study_date'] as const).filter((k) => img.dicom![k]).map((k) => <div key={k}><dt>{t(`dcm_${k}` as Key)}</dt><dd className="ltr">{String(img.dicom![k])}</dd></div>)}
         </dl>}
@@ -271,6 +395,30 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
           {!readOnly && <button className="btn btn-sm danger-t" onClick={() => { setAsk({ kind: 'remove' }); setAskVal(''); }}>{t('remove')}</button>}
         </div>
       </aside>
+      {form && (
+        <Dialog title={t(form.id ? 'aix_editTitle' : 'aix_mark')} onClose={() => setForm(null)}>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); saveForm(); }}>
+            <label className="lbl">{t('aix_kind')}
+              <select className="input" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+                {FKINDS.map((k) => <option key={k} value={k}>{t(`fk_${k}` as Key)}</option>)}
+              </select>
+            </label>
+            <label className="lbl">{t('aix_tooth')}
+              <input className="input ltr num" value={form.tooth} inputMode="numeric" pattern="[1-8][1-8]" maxLength={2} placeholder="36" onChange={(e) => setForm({ ...form, tooth: e.target.value })} />
+            </label>
+            <fieldset className="lbl" style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend>{t('aix_surfaces')}</legend>
+              <div className="row ltr" style={{ gap: 10 }}>
+                {SURF.map((s) => <label key={s} className="row" style={{ gap: 4 }}><input type="checkbox" checked={form.surfaces.includes(s)}
+                  onChange={() => setForm({ ...form, surfaces: form.surfaces.includes(s) ? form.surfaces.filter((x) => x !== s) : [...form.surfaces, s] })} />{s}</label>)}
+              </div>
+            </fieldset>
+            {!form.id && <p className="caption muted" style={{ margin: 0 }}>{t('aix_markHint')}</p>}
+            <div className="acts"><button type="button" className="btn btn-outline" onClick={() => setForm(null)}>{t('cancel')}</button>
+              <button className="btn btn-ink">{t('save')}</button></div>
+          </form>
+        </Dialog>
+      )}
       {ask && (
         <Dialog title={t(ask.kind === 'text' ? 'img_text' : ask.kind === 'calibrate' ? 'img_calibrate' : 'img_removeTitle')} onClose={() => setAsk(null)}>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); answer(); }}>

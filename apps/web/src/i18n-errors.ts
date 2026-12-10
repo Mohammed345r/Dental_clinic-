@@ -76,6 +76,8 @@ export const ERRORS_AR: Record<string, string> = {
   not_found: 'مش موجود',
   unauthorized: 'لازم تسجّل دخول',
   validation: 'فيه بيانات ناقصة أو مش صحيحة',
+  ai_unavailable: 'القراءة بالذكاء الاصطناعي مش متاحة دلوقتي',
+  no_preview: 'الملف ده مفيهوش صورة تتقري',
 };
 
 /** The message to show for a failed request, in the user's language. */

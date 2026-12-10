@@ -12,6 +12,7 @@ import { PatientsPage } from './pages/Patients';
 import { UsersPage } from './pages/Users';
 import { RolesPage } from './pages/Roles';
 import { SubscriptionPage } from './pages/Subscription';
+import { ReportsPage } from './pages/Reports';
 import { AuditPage } from './pages/Audit';
 import { SchedulePage } from './pages/Schedule';
 import { PatientFilePage } from './pages/PatientFile';
@@ -56,6 +57,7 @@ function Routed() {
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/subscription" element={<SubscriptionPage />} />
         <Route path="/audit" element={<AuditPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

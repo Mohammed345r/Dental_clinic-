@@ -89,7 +89,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 0.1 Hardening | Two-factor (authenticator app, SMS or e-mail code), password reset, rate limits, support access with the owner's consent, setup checklist, demo data and trial reminders (FR-TRI-01..03), payment gateways (Stripe, Moyasar, Paymob), WhatsApp Cloud / Infobip / Unifonic / SendGrid with delivery receipts, Admin console UI (§14) | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | **Done** (tax e-invoicing, ETA and ZATCA, moves to phase 4) |
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
-| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | |
+| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **In progress:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16) done; perio, scribe, referral letters, bridge agent, offline next |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
@@ -184,3 +184,26 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   zoom and pan, brightness, contrast, invert, length in mm (DICOM spacing or calibration on a known
   length), arrows and labels saved with the image, and two images side by side.
 
+
+## 16. Phase 2b: AI radiograph reading and image quality (IMG-AIX, IMG-QC)
+
+- **Provider.** `services/ai.ts` wraps the model behind `AiProvider`. `AI_PROVIDER=claude` (the default
+  when `ANTHROPIC_API_KEY` is set) calls the Claude API with structured output (findings and quality issues
+  checked against a schema) and server-side fallback on refusal; `AI_MODEL` picks the model. The preview is
+  resized to the model's image size, boxes come back in its pixels and are scaled to the original.
+  `AI_PROVIDER=fake` gives fixed, plausible output for demos and tests; `off` disables reading.
+  Every reading is logged in `ai_usage` (tokens, model, image) for credits and cost.
+- **When.** A radiograph (bitewing, periapical, panoramic, cephalometric) is marked `pending` on upload and
+  read after the upload transaction commits (`db.afterCommit`), so the model call holds no transaction.
+  `POST /images/:id/analyze` reads again; undecided AI proposals are replaced, decisions are kept.
+- **Findings** (`image_findings`): caries, bone loss, periapical lesion, calculus, restoration, crown,
+  root canal, implant, missing tooth — with FDI tooth, surfaces, box, confidence. AI findings start as
+  `proposed`; nothing reaches the chart or patient-facing views until the dentist accepts (FR-AIX-02/03).
+  Accepting writes the odontogram (caries → existing caries + planned filling; periapical lesion → planned
+  root canal; restorations, crowns, root canals, implants, missing → existing); undoing supersedes those
+  entries. The dentist can edit, reject, or mark a finding the model missed (accepted at once). Each
+  decision is audited (`finding.accept|reject|reopen|add`).
+- **Quality** (FR-IQC-01/02): exposure is measured from the pixels for every radiograph, even with no
+  model; the model adds cone cut, missing apices, overlap, wrong side, motion, positioning. A `retake`
+  issue shows a warning with a Retake button; the new image is linked by `retake_of`.
+  `GET /imaging/quality` (Reports page) gives images, flagged and retaken per operator and branch.

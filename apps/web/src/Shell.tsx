@@ -24,11 +24,12 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/inventory', label: 'inventory', icon: 'inventory', show: can('OPS-INV') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },
+    { to: '/reports', label: 'reports', icon: 'reports', show: can('IMG-QC') },
   ];
   const ownerNav: NavItem[] = [
     { to: '/settings', label: 'settings', icon: 'settings', show: owner },
     { to: '/subscription', label: 'subscription', icon: 'payments', show: owner },
-    { to: '/audit', label: 'audit', icon: 'reports', show: owner },
+    { to: '/audit', label: 'audit', icon: 'clinical-records', show: owner },
   ];
   const initials = me.user.name.split(' ').map((s) => s[0]).slice(0, 2).join('');
 

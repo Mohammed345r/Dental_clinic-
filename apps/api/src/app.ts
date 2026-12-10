@@ -17,7 +17,8 @@ import { publicConsentRoutes, rxRoutes, verifyRoutes } from './routes/rx.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { walletRoutes } from './routes/wallet.js';
 import { inventoryRoutes } from './routes/inventory.js';
-import { fileRoutes, imageRoutes } from './routes/images.js';
+import { fileRoutes, findingRoutes, imageRoutes } from './routes/images.js';
+import { AiUnavailable } from './services/ai.js';
 import { bookingRoutes, engagementRoutes, hookRoutes, replyRoutes } from './routes/engagement.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
@@ -27,6 +28,9 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) {
       return reply.status(err.status).send({ error: err.code, message: err.message, details: err.details });
+    }
+    if (err instanceof AiUnavailable) {
+      return reply.status(503).send({ error: 'ai_unavailable', message: 'AI analysis is not configured' });
     }
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: 'validation', message: 'Invalid input', details: err.issues });
@@ -62,6 +66,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(hookRoutes, { prefix: '/v1/hooks' });
   await app.register(engagementRoutes, { prefix: '/v1/clinic' });
   await app.register(imageRoutes, { prefix: '/v1/clinic' });
+  await app.register(findingRoutes, { prefix: '/v1/clinic' });
   await app.register(fileRoutes, { prefix: '/v1/files' });
   await app.register(dashboardRoutes, { prefix: '/v1/clinic' });
   await app.register(walletRoutes, { prefix: '/v1/clinic' });

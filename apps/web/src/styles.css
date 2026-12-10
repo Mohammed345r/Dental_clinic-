@@ -597,3 +597,18 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 16px; resize: ver
 @media (max-width: 900px) { .pane { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .viewer-panes.n2 { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 .img-drop[hidden] { display: none; }
 button.link { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
+
+/* AI findings on radiographs (FR-AIX) */
+.fnd rect { fill: none; stroke: #a78bfa; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.fnd.fnd-accepted rect { stroke: #34d399; stroke-dasharray: none; }
+.fnd.hot rect { fill: rgba(167, 139, 250, .18); }
+.fnd.fnd-accepted.hot rect { fill: rgba(52, 211, 153, .18); }
+rect.fnd-draft { fill: none; stroke: #a78bfa; stroke-dasharray: 4 3; }
+.fnd-t { fill: #ede9fe; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 3px; font-family: var(--font-sans); font-weight: 600; }
+.fnd-accepted .fnd-t { fill: #d1fae5; }
+.aix { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0; gap: 8px; }
+.fnd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fnd-row { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-000); }
+.fnd-row.rejected { opacity: .6; }
+.fnd-row:hover, .fnd-row:focus-within { border-color: var(--line-strong); }
+.stage.tool-finding { cursor: crosshair; }

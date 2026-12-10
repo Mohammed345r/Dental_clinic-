@@ -7,7 +7,9 @@ import { pool } from './pool.js';
  * query that forgets its tenant filter still cannot read another tenant's rows.
  */
 async function run<T>(settings: Record<string, string>, fn: (db: Db) => Promise<T>): Promise<T> {
-  const db = await pool.connect();
+  const db: Db = await pool.connect();
+  const after: (() => void)[] = [];
+  db.afterCommit = (f) => { after.push(f); };
   try {
     await db.query('BEGIN');
     for (const [k, v] of Object.entries(settings)) {
@@ -15,11 +17,14 @@ async function run<T>(settings: Record<string, string>, fn: (db: Db) => Promise<
     }
     const result = await fn(db);
     await db.query('COMMIT');
+    delete db.afterCommit;
+    for (const f of after) { try { f(); } catch { /* background work logs its own errors */ } }
     return result;
   } catch (err) {
     await db.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
+    delete db.afterCommit;
     db.release();
   }
 }
