@@ -1,7 +1,8 @@
 /** Arabic (friendly Egyptian) and English copy. The English screen mirrors the Arabic one. */
+import { clinical } from './i18n-clinical';
 export type Locale = 'ar' | 'en';
 
-const dict = {
+const base = {
   signIn: { ar: 'تسجيل الدخول', en: 'Sign in' },
   signInLead: { ar: 'ادخل على عيادتك بالإيميل أو رقم الموبايل', en: 'Sign in to your clinic with your email or mobile' },
   login: { ar: 'الإيميل أو الموبايل', en: 'Email or mobile' },
@@ -77,6 +78,8 @@ const dict = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
+const dict = { ...base, ...clinical } satisfies Record<string, Record<Locale, string>>;
+
 export type Key = keyof typeof dict;
 export const translate = (locale: Locale) => (k: Key) => dict[k][locale];
 
@@ -103,3 +106,35 @@ const DOMAINS: Record<string, [string, string]> = {
   Partner: ['بوابة الشركاء', 'Partner portal'],
 };
 export const domainName = (d: string, locale: Locale) => DOMAINS[d]?.[locale === 'ar' ? 0 : 1] ?? d;
+
+const nf = (locale: Locale) => new Intl.NumberFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+export function fmtMoney(n: number | string | null | undefined, locale: Locale, currency = 'EGP') {
+  const cur: Record<string, [string, string]> = { EGP: ['ج.م', 'EGP'], SAR: ['ر.س', 'SAR'], AED: ['د.إ', 'AED'], USD: ['$', 'USD'] };
+  const sym = cur[currency]?.[locale === 'ar' ? 0 : 1] ?? currency;
+  return `${nf(locale).format(Number(n ?? 0))} ${sym}`;
+}
+
+/** Wall-clock time in the branch's timezone. */
+export function fmtTime(d: string | Date, locale: Locale, tz: string) {
+  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(d));
+}
+
+/** YYYY-MM-DD of an instant, in a timezone. */
+export function ymdIn(d: Date, tz: string) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/** Minutes past midnight of an instant, in a timezone. */
+export function minutesIn(d: string | Date, tz: string) {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(d));
+  return Number(p.find((x) => x.type === 'hour')!.value) * 60 + Number(p.find((x) => x.type === 'minute')!.value);
+}
+
+/** The instant at which the wall clock in `tz` reads `ymd hh:mm`. */
+export function zonedToUtc(ymd: string, hhmm: string, tz: string): Date {
+  const guess = new Date(`${ymd}T${hhmm}:00Z`);
+  const shown = new Date(new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(guess).replace(', ', 'T') + ':00Z');
+  return new Date(guess.getTime() - (shown.getTime() - guess.getTime()));
+}

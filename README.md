@@ -44,6 +44,14 @@ The web app runs on http://localhost:5173 and sends `/v1` requests to the API on
 
 To get a clinic to sign in to, create one through the sign-up API:
 
+Or load a demo clinic with data on every clinical screen: three dentists, four chairs, a day of visits with a waiting room, medical alerts, a tooth chart, an accepted treatment plan, a payment and a draft prescription. Run it once on an empty database, while the API is running. Then sign in as `owner@demo.local` / `demo-pass-123`.
+
+```bash
+pnpm --filter @holool/api demo
+```
+
+To create an empty clinic instead:
+
 ```bash
 curl -X POST localhost:4000/v1/public/signup -H 'content-type: application/json' -d '{"package":"pro","mode":"trial","currency":"EGP","clinicName":"Smile Clinics","country":"EG","ownerName":"Sara Mahmoud","mobile":"+201001234567","email":"owner@demo.local","password":"demo-pass-123","branches":2,"locale":"ar"}'
 ```

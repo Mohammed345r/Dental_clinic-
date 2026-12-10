@@ -12,6 +12,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const owner = me.user.is_owner;
   const nav: NavItem[] = [
     { to: '/', label: 'home', icon: 'home', show: true },
+    { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED') },
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },
@@ -93,10 +94,10 @@ export function PageTop({ title, sub, action }: { title: string; sub?: string; a
   );
 }
 
-export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="dialog" style={wide ? { width: 'min(920px, 100%)' } : undefined} role="dialog" aria-modal="true" aria-label={title}>
         <h2 className="card-t">{title}</h2>
         {children}
       </div>

@@ -152,6 +152,16 @@ export async function rxRoutes(app: FastifyInstance) {
   app.get('/consent-templates', clinic({ module: M }, async (db) =>
     (await db.query('SELECT * FROM consent_templates WHERE is_active ORDER BY title_en')).rows));
 
+  app.get('/patients/:id/consents', clinic({ module: M }, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    await visiblePatient(db, ctx, id);
+    return (await db.query(
+      `SELECT c.id, c.template_id, t.title_ar, t.title_en, c.locale, c.body, c.created_at, c.signed_at, c.signer_name, c.device,
+              (c.link_token IS NOT NULL) AS by_link
+         FROM consents c JOIN consent_templates t ON t.id = c.template_id
+        WHERE c.patient_id = $1 ORDER BY c.created_at DESC LIMIT 50`, [id])).rows;
+  }));
+
   app.post('/patients/:id/consents', clinic({ module: M }, async (db, ctx, req, reply) => {
     const { id } = req.params as { id: string };
     const p = await visiblePatient(db, ctx, id);

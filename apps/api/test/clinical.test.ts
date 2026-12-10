@@ -27,6 +27,17 @@ async function clinicWithDentist() {
 }
 
 describe('scheduling (12.1)', () => {
+  it('lists the branch dentists with their hours there, and its chairs', async () => {
+    const { t, owner, b } = await clinicWithDentist();
+    const ds = (await owner.get('/v1/clinic/schedule/dentists')).body;
+    expect(ds).toHaveLength(1);
+    expect(ds[0]).toMatchObject({ id: t.ownerId, specialty: 'General' });
+    expect(ds[0].hours).toHaveLength(5);
+    expect(ds[0].hours[0]).toMatchObject({ day: 0, from: '09:00', to: '17:00' });
+    expect((await owner.get('/v1/clinic/schedule/chairs')).body).toEqual([1, 2, 3]);
+    expect((await owner.get('/v1/clinic/me')).body.branch).toMatchObject({ id: b, chairs: 3, timezone: 'Africa/Cairo' });
+  });
+
   it('books within working hours and blocks double booking and off-hours', async () => {
     const { t, owner, patient } = await clinicWithDentist();
     const book = (starts_at: string, chair = 1, dentist_id = t.ownerId) =>
@@ -214,6 +225,9 @@ describe('e-prescribing & consent (5.5)', () => {
     const s = await pub.post(`/v1/public/consents/${c.link_token}/sign`, { signer_name: 'Mona Adel', signature: SIG });
     expect(s.body).toMatchObject({ signer_name: 'Mona Adel', device: 'patient phone' });
     expect((await pub.get(`/v1/public/consents/${c.link_token}`)).status).toBe(404);
+    const list = (await owner.get(`/v1/clinic/patients/${patient.id}/consents`)).body;
+    expect(list[0]).toMatchObject({ id: c.id, signer_name: 'Mona Adel', by_link: false });
+    expect(list[0].signed_at).toBeTruthy();
   });
 });
 

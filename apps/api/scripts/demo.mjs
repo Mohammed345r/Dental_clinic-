@@ -1,0 +1,87 @@
+// Usage: start the API, then `pnpm --filter @holool/api demo` (or `node scripts/demo.mjs`). Log in as owner@demo.local / demo-pass-123.
+// Set API_URL to point elsewhere. Run it on an empty database: the sign-up fails if the demo clinic already exists.
+// Builds a demo clinic through the public API: pro package, 4 chairs, 3 dentists, patients, a day of visits,
+// medical alerts, chart findings, a treatment plan, a payment and a prescription draft.
+const B = (process.env.API_URL ?? 'http://localhost:4000') + '/v1';
+async function call(token, method, path, body, branch) {
+  const r = await fetch(B + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(branch ? { 'x-branch-id': branch } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const txt = await r.text(); const data = txt ? JSON.parse(txt) : null;
+  if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${txt}`);
+  return data;
+}
+const TZ = 'Africa/Cairo';
+const at = (ymd, hm) => { // wall clock in Cairo → ISO
+  const g = new Date(`${ymd}T${hm}:00Z`);
+  const shown = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(g).replace(', ', 'T') + ':00Z');
+  return new Date(g.getTime() - (shown - g)).toISOString();
+};
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+await call(null, 'POST', '/public/signup', { package: 'pro', mode: 'trial', currency: 'EGP', clinicName: 'عيادات ابتسامة', country: 'EG', ownerName: 'د. سارة محمود', mobile: '+201001234567', email: 'owner@demo.local', password: 'demo-pass-123', branches: 2, locale: 'ar' });
+const { token } = await call(null, 'POST', '/auth/login', { login: 'owner@demo.local', password: 'demo-pass-123' });
+const me = await call(token, 'GET', '/clinic/me');
+const br = me.branch.id;
+const O = (m, p, b) => call(token, m, p, b, br);
+await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4 });
+
+const hours = (from, to) => ({ [br]: [0, 1, 2, 3, 4, 6].map((day) => ({ day, from, to })) });
+await O('PUT', `/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-11223', specialty: 'علاج جذور', working_hours: hours('10:00', '18:00') });
+const roles = await O('GET', '/clinic/roles');
+const dentistRole = roles.find((r) => r.template_key === 'dentist');
+const docs = [];
+for (const [name, email, spec, h] of [['د. كريم سامي', 'karim@demo.local', 'جراحة وزراعة', ['12:00', '21:00']], ['د. هالة فؤاد', 'hala@demo.local', 'تجميل', ['10:00', '16:00']]]) {
+  const inv = await O('POST', '/clinic/users', { name, email, assignments: [{ branch_id: br, role_id: dentistRole.id }] });
+  await call(null, 'POST', '/auth/accept-invite', { token: inv.invite_token, password: 'demo-pass-123' });
+  await O('PUT', `/clinic/users/${inv.id}/dentist-profile`, { license_number: `EG-${Math.floor(Math.random() * 1e5)}`, specialty: spec, working_hours: hours(...h) });
+  docs.push(inv.id);
+}
+const [karim, hala] = docs;
+
+const people = [['منى', 'عادل', '+201112223334', '1988-03-14'], ['أحمد', 'فتحي', '+201005556667', '1975-07-02'], ['نور', 'الهدى', '+201223334445', '1995-11-20'],
+  ['عمر', 'حسن', '+201556667778', '2001-01-09'], ['ريم', 'خالد', '+201007778889', '1990-05-30'], ['محمود', 'سعيد', '+201118889990', '1968-09-12'], ['يوسف', 'عمرو', '+201009990001', '2016-04-18']];
+const pts = [];
+for (const [f, l, m, b] of people) pts.push(await O('POST', '/clinic/patients', { first_name: f, last_name: l, mobile: m, birth_date: b, locale: 'ar' }));
+const procs = await O('GET', '/clinic/procedures');
+const P = (code) => procs.find((p) => p.code === code).id;
+
+const book = (pi, dentist, chair, hm, code, minutes) => O('POST', '/clinic/schedule/appointments', { patient_id: pts[pi].id, dentist_id: dentist, chair, starts_at: at(today, hm), procedure_id: P(code), minutes });
+const a1 = await book(1, me.user.id, 1, '10:00', 'EXAM', 30);
+const a2 = await book(0, me.user.id, 1, '11:00', 'RCT-MOL', 90);
+await book(3, me.user.id, 1, '14:00', 'FIL-COMP', 45);
+const a4 = await book(5, karim, 2, '12:00', 'IMPL', 120);
+await book(4, karim, 2, '15:00', 'EXT-SURG', 60);
+const a6 = await book(2, hala, 3, '10:30', 'SCALE', 45);
+await book(4, hala, 3, '12:00', 'WHITEN', 60);
+await book(6, hala, 4, '13:30', 'PED-FLUOR', 30);
+const st = (a, s) => O('POST', `/clinic/schedule/appointments/${a.id}/status`, { status: s });
+await st(a1, 'arrived'); await st(a1, 'in_chair'); await st(a1, 'completed');
+await st(a6, 'arrived'); await st(a6, 'completed');
+await st(a2, 'arrived'); await st(a2, 'in_chair');
+await st(a4, 'confirmed'); await st(a4, 'arrived');
+
+// Mona: allergy + anticoagulant; chart; plan; payment; rx draft.
+const mona = pts[0].id;
+await O('POST', `/clinic/patients/${mona}/medical`, { kind: 'allergy', term: 'penicillin', label: 'بنسلين', severity: 'high' });
+await O('POST', `/clinic/patients/${mona}/medical`, { kind: 'medication', term: 'warfarin', label: 'وارفارين 5 مجم', detail: 'مرة يوميًا' });
+await O('POST', `/clinic/patients/${mona}/medical`, { kind: 'condition', term: 'hypertension', label: 'ضغط', severity: 'moderate' });
+await O('POST', `/clinic/patients/${mona}/chart`, { entries: [
+  { tooth: '16', surfaces: ['O', 'D'], condition: 'caries', state: 'existing' },
+  { tooth: '26', surfaces: ['M', 'O'], condition: 'filling', state: 'existing' },
+  { tooth: '36', surfaces: [], condition: 'root_canal', state: 'existing' },
+  { tooth: '46', surfaces: [], condition: 'missing', state: 'existing' },
+  { tooth: '11', surfaces: [], condition: 'crown', state: 'existing' },
+  { tooth: '24', surfaces: ['O'], condition: 'caries', state: 'existing' },
+] });
+const plan = await O('POST', `/clinic/patients/${mona}/plans`, { title: 'علاج الضرس 16 وتعويض 46', options: [
+  { label: 'زرعة', items: [{ procedure_id: P('RCT-MOL'), tooth: '16' }, { procedure_id: P('CRN-ZR'), tooth: '16', phase: 2 }, { procedure_id: P('IMPL'), tooth: '46', phase: 2, discount: 1500 }] },
+  { label: 'كوبري', items: [{ procedure_id: P('RCT-MOL'), tooth: '16' }, { procedure_id: P('CRN-PFM'), tooth: '16', phase: 2 }, { procedure_id: P('FIL-COMP'), tooth: '24', surfaces: ['O'] }] },
+] });
+await O('POST', `/clinic/plans/${plan.id}/present`, {});
+await O('POST', `/clinic/plans/${plan.id}/accept`, { option_id: plan.options[0].id, signer_name: 'منى عادل', signature: 'data:image/png;base64,' + 'A'.repeat(40) });
+const pv = (await O('GET', `/clinic/patients/${mona}/plans`))[0];
+await O('POST', `/clinic/plan-items/${pv.options[0].items[0].id}/complete`, {});
+await O('POST', '/clinic/shifts/open', { opening_float: 500 });
+await O('POST', `/clinic/patients/${mona}/receipts`, { payments: [{ method: 'cash', amount: 1000 }, { method: 'card', amount: 1500, reference: '4411' }] });
+await O('POST', `/clinic/patients/${mona}/invoices`, {});
+await O('POST', `/clinic/patients/${mona}/prescriptions`, {});
+console.log(JSON.stringify({ branch: br, mona, today }));

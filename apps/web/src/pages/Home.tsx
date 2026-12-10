@@ -8,6 +8,7 @@ export function HomePage() {
   const { me, t, pick, can, locale } = useApp();
   const m = me!;
   const tiles: { to: string; label: Key; icon: string; show: boolean }[] = [
+    { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED') },
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },

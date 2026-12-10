@@ -84,9 +84,10 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 
 | Phase | Scope | FRD | Status |
 | --- | --- | --- | --- |
-| **0. Platform core** | Tenancy + RLS, module catalog, package builder, website sign-up and trial, subscription lifecycle, roles and module permissions, users and branches, limits and add-ons, audit, clinic app shell | 2, 3, 4, 13.4 (part), 13.5 (part) | **Done (this commit)** |
+| **0. Platform core** | Tenancy + RLS, module catalog, package builder, website sign-up and trial, subscription lifecycle, roles and module permissions, users and branches, limits and add-ons, audit, clinic app shell | 2, 3, 4, 13.4 (part), 13.5 (part) | **Done** |
 | 0.1 Hardening | Two-factor (SMS, TOTP), password reset, rate limits, support impersonation with consent, trial reminders and demo data (FR-TRI-01..03), payment gateways and tax invoices including ZATCA, outbox worker, Admin console UI | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | Next |
-| 1. Clinical core | Scheduling, patient file and medical history, odontogram (`components/OdontogramImage`), treatment plans, billing, e-prescribing with AI safety checks, e-consent, reminders, online booking | 5.1, 5.5, 7.1, 8.1–8.3, 11.1, 12.1, 13.1, 13.7 | |
+| **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
+| 1.1 Clinical follow-ups | Reminders and online booking (outbox worker), Rx and consent PDF with QR, inventory deduction on procedure done (FR-ODO-05), patient wallet payments, arch-view odontogram (`components/OdontogramImage`), drag-and-drop on the schedule, week view | 5.1, 8.1–8.3, 12.3, 13.7 | Next |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
@@ -99,4 +100,16 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 2. **Trial end.** *Decided:* an unpaid trial goes to `past_due` (same 7-day grace period and banner), then `suspended`. The FRD's table does not say this explicitly.
 3. **Patient visibility across branches.** *Decided:* a patient appears in a branch once registered or seen there (`patient_branches`), and the file itself is shared.
 4. **User-management module.** It is a module (`PLT-IAM`), so a Branch Manager can be granted it (FR-USR-01). Non-owners can assign roles only inside their own branches and never the owner role.
-5. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.
+5. **Discount approval** is a core module (`TPL-DISC`), because permissions are granted per module. The Branch Manager template has it. A discount above the owner's percentage (`tenants.discount_approval_pct`, default 10%) entered by someone without it waits for approval, and an option with a pending discount cannot be accepted (FR-TPL-05).
+6. **Working hours** restrict booking only once a dentist has hours set for that branch. A new dentist can be booked straight away.
+7. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.
+
+## 11. Clinical core (phase 1)
+
+* **Scheduling.** Postgres exclusion constraints (`btree_gist`) stop a dentist or a chair being booked twice, even under concurrent requests; the API answers `409 slot_taken`. Leaves and working hours are checked in the branch's timezone. Status moves follow a fixed map (booked → confirmed → arrived → in chair → completed; no-show; cancel needs a reason), and checked-in patients form the waiting room. The clinic screen is a day timeline by chair or by dentist, as in the design system's ClinicDashboard.
+* **Medical file.** Entries carry a code (`term`) that the alert banner and the prescription checks understand. Clinic entries are verified on entry; entries from the patient app wait for review. Every read of the file is audited.
+* **Odontogram.** Teeth are stored in FDI; ADA is a display setting. Chart entries are append-only: a new finding supersedes the old one (`superseded_at`), so the chart can be shown as it was on any earlier visit. Entries made by an accepted plan cannot be removed by hand.
+* **Plans → chart → billing.** A plan has up to three options. Accepting one is an e-signature that locks prices, cancels the other options and puts the planned work on the chart. Marking an item done changes the chart to done and posts a charge at the locked price. A procedure outside any plan is charged at the branch price.
+* **Billing.** Payments go into the user's open cash shift, and one receipt can be split across methods. Closing the shift compares counted cash with the float plus cash taken. Invoices and credit notes are numbered per clinic (`doc_sequences`); a credit note cannot exceed what is left on its invoice. E-invoicing (ETA, ZATCA) is phase 4.
+* **E-prescribing.** A rule engine checks each drug against the patient's allergies (including cross-allergy), current medicines, conditions, age and drugs already on the prescription. Each alert gives its source and safer alternatives. A blocking alert (a documented allergy or a high-severity finding) needs a written reason, and every alert and decision is audited. Only the prescriber can sign; signing adds the drugs to the medication list.
+* **E-consent.** The patient signs a template either on the clinic tablet or through a one-time WhatsApp link, which stops working after use.

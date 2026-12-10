@@ -68,20 +68,20 @@ export interface UserAccess {
   modules: Set<string>;
   /** Branches whose data the user can see (FR-USR-03). */
   visibleBranchIds: string[];
-  branches: { id: string; name: string; role_id: string | null }[];
+  branches: { id: string; name: string; timezone: string; chairs: number; role_id: string | null }[];
 }
 
 /** Returns null when the user has no role in the requested branch. */
 export async function userAccess(
   db: Db, tenantId: string, userId: string, isOwner: boolean, ent: Entitlements, requestedBranch?: string,
 ): Promise<UserAccess | null> {
-  const branches: { id: string; name: string; role_id: string | null }[] = isOwner
+  const branches: { id: string; name: string; timezone: string; chairs: number; role_id: string | null }[] = isOwner
     ? (await db.query(
-        `SELECT b.id, b.name, ubr.role_id FROM branches b
+        `SELECT b.id, b.name, b.timezone, b.chairs, ubr.role_id FROM branches b
            LEFT JOIN user_branch_roles ubr ON ubr.branch_id = b.id AND ubr.user_id = $2
           WHERE b.tenant_id = $1 AND b.is_active ORDER BY b.created_at`, [tenantId, userId])).rows
     : (await db.query(
-        `SELECT b.id, b.name, ubr.role_id FROM user_branch_roles ubr
+        `SELECT b.id, b.name, b.timezone, b.chairs, ubr.role_id FROM user_branch_roles ubr
            JOIN branches b ON b.id = ubr.branch_id
            JOIN roles r ON r.id = ubr.role_id AND r.is_active
           WHERE ubr.user_id = $1 AND b.is_active ORDER BY b.created_at`, [userId])).rows;

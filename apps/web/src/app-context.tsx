@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, session } from './api';
-import { translate, type Key, type Locale } from './i18n';
+import { fmtMoney, translate, type Key, type Locale } from './i18n';
 
 export interface Me {
   user: { id: string; name: string; email: string | null; locale: Locale; is_owner: boolean };
-  tenant: { id: string; name: string; kind: 'clinic' | 'partner' };
+  tenant: { id: string; name: string; kind: 'clinic' | 'partner'; currency: string; tooth_numbering: 'FDI' | 'ADA'; discount_approval_pct: string };
   subscription: { state: string; access: string; trial_ends_at: string | null; current_period_end: string; past_due_since: string | null; grace_days: number; name_ar: string; name_en: string };
-  branch: { id: string; name: string };
+  branch: { id: string; name: string; timezone: string; chairs: number };
   branches: { id: string; name: string }[];
   modules: string[];
 }
@@ -18,6 +18,9 @@ interface Ctx {
   /** Pick the Arabic or English field of a bilingual record. */
   pick: (o: { name_ar?: string; name_en?: string } | null | undefined) => string;
   can: (module: string) => boolean;
+  /** Amount in the clinic's currency. */
+  money: (n: number | string | null | undefined) => string;
+  readOnly: boolean;
   setLocale: (l: Locale) => void;
   setBranch: (id: string) => void;
   reload: () => Promise<void>;
@@ -71,6 +74,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     me, locale, t,
     pick: (o) => (o ? (locale === 'ar' ? o.name_ar : o.name_en) ?? '' : ''),
     can: (m) => !!me?.modules.includes(m),
+    money: (n) => fmtMoney(n, locale, me?.tenant.currency),
+    readOnly: me?.subscription.access === 'read_only',
     setLocale: (l) => { setLocaleState(l); if (me) api('/clinic/me', { method: 'PATCH', body: { locale: l } }).catch(() => {}); },
     setBranch: (id) => { session.setBranch(id); reload(); },
     reload,

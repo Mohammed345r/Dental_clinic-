@@ -58,7 +58,7 @@ export async function clinicRoutes(app: FastifyInstance) {
   // ── Session bootstrap for the web app: who am I, where am I, what can I open.
   app.get('/me', clinic({}, async (db, ctx) => {
     const u = (await db.query('SELECT id, name, email, mobile, locale, is_owner FROM users WHERE id = $1', [ctx.userId])).rows[0];
-    const t = (await db.query('SELECT id, name, kind, country, tooth_numbering, hijri_dates FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0];
+    const t = (await db.query('SELECT id, name, kind, country, tooth_numbering, hijri_dates, currency, discount_approval_pct FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0];
     const s = (await db.query(`
       SELECT s.state, s.billing_cycle, s.trial_ends_at, s.current_period_end, s.past_due_since, s.grace_days, pv.name_ar, pv.name_en
         FROM subscriptions s JOIN package_versions pv ON pv.id = s.package_version_id WHERE s.tenant_id = $1`, [ctx.tenantId])).rows[0];

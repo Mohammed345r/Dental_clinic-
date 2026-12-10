@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app-context';
 import { Dialog, PageTop } from '../Shell';
@@ -12,6 +13,7 @@ export function PatientsPage() {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const readOnly = me!.subscription.access === 'read_only';
+  const go = useNavigate();
 
   async function load(query = q) {
     try { setRows(await api<Patient[]>(`/clinic/patients${query ? `?q=${encodeURIComponent(query)}` : ''}`)); } catch (e) { fail(e); }
@@ -32,7 +34,7 @@ export function PatientsPage() {
           <table className="tbl">
             <thead><tr><th>{t('recordNo')}</th><th>{t('name')}</th><th>{t('mobile')}</th></tr></thead>
             <tbody>{rows.map((p) => (
-              <tr key={p.id}><td className="ltr muted">{p.record_no}</td><td><b>{p.first_name} {p.last_name}</b></td><td className="ltr">{p.mobile ?? '—'}</td></tr>
+              <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => go(`/patients/${p.id}`)}><td className="ltr muted">{p.record_no}</td><td><a href={`/patients/${p.id}`} onClick={(e) => { e.preventDefault(); go(`/patients/${p.id}`); }}><b>{p.first_name} {p.last_name}</b></a></td><td className="ltr">{p.mobile ?? '—'}</td></tr>
             ))}</tbody>
           </table>
         )}

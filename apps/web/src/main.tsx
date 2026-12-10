@@ -11,6 +11,8 @@ import { UsersPage } from './pages/Users';
 import { RolesPage } from './pages/Roles';
 import { SubscriptionPage } from './pages/Subscription';
 import { AuditPage } from './pages/Audit';
+import { SchedulePage } from './pages/Schedule';
+import { PatientFilePage } from './pages/PatientFile';
 
 function Routed() {
   const { me } = useApp();
@@ -19,7 +21,9 @@ function Routed() {
     <Shell>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/patients" element={<PatientsPage />} />
+        <Route path="/patients/:id" element={<PatientFilePage />} />
         <Route path="/team" element={<UsersPage />} />
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/subscription" element={<SubscriptionPage />} />

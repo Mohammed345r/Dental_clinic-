@@ -1,0 +1,113 @@
+/** Medical history (FR-HIS-01, FR-MED-05): clinic entries are verified on entry; patient-app entries wait for review. */
+import { useEffect, useState, type FormEvent } from 'react';
+import { api } from '../../api';
+import { useApp } from '../../app-context';
+import { fmtDate, type Key } from '../../i18n';
+import { Icon } from '../../icons';
+import type { Patient } from '../PatientFile';
+
+interface Item { id: string; kind: string; term: string; label: string; detail: string | null; severity: string | null; source: string; verified: boolean; verified_by_name: string | null; recorded_at: string }
+
+const KINDS = ['allergy', 'condition', 'medication', 'surgery', 'lab', 'note'] as const;
+
+/** Codes the safety checks know (rx-rules, alert terms). "other" keeps the entry as free text. */
+const TERMS: Record<string, [string, string, string][]> = {
+  allergy: [['penicillin', 'بنسلين', 'Penicillin'], ['cephalosporin', 'سيفالوسبورين', 'Cephalosporin'], ['nsaid', 'مسكنات (NSAIDs)', 'NSAIDs'],
+    ['aspirin', 'أسبرين', 'Aspirin'], ['sulfonamide', 'سلفا', 'Sulfonamide'], ['latex', 'لاتكس', 'Latex'], ['local_anesthetic', 'بنج موضعي', 'Local anaesthetic']],
+  condition: [['diabetes', 'سكر', 'Diabetes'], ['heart_disease', 'أمراض قلب', 'Heart disease'], ['pacemaker', 'منظم ضربات', 'Pacemaker'],
+    ['pregnancy', 'حمل', 'Pregnancy'], ['breastfeeding', 'رضاعة', 'Breastfeeding'], ['bleeding_disorder', 'سيولة/نزيف', 'Bleeding disorder'],
+    ['asthma', 'ربو', 'Asthma'], ['kidney_disease', 'أمراض كلى', 'Kidney disease'], ['liver_disease', 'أمراض كبد', 'Liver disease'],
+    ['peptic_ulcer', 'قرحة', 'Peptic ulcer'], ['hypertension', 'ضغط', 'Hypertension']],
+  medication: [['warfarin', 'وارفارين', 'Warfarin'], ['apixaban', 'أبيكسابان', 'Apixaban'], ['rivaroxaban', 'ريفاروكسابان', 'Rivaroxaban'],
+    ['clopidogrel', 'كلوبيدوجريل', 'Clopidogrel'], ['alendronate', 'أليندرونات', 'Alendronate'], ['zoledronate', 'زوليدرونات', 'Zoledronate'],
+    ['methotrexate', 'ميثوتريكسات', 'Methotrexate'], ['ssri', 'مضاد اكتئاب SSRI', 'SSRI antidepressant'], ['ace_inhibitor', 'دوا ضغط ACE', 'ACE inhibitor'],
+    ['statin', 'دوا كوليسترول', 'Statin']],
+};
+
+export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: () => void }) {
+  const { t, locale, fail, toast, readOnly } = useApp();
+  const [items, setItems] = useState<Item[] | null>(null);
+  const load = () => api<{ items: Item[] }>(`/clinic/patients/${patient.id}/medical`).then((r) => setItems(r.items)).catch(fail);
+  useEffect(() => { load(); }, [patient.id]);
+
+  async function act(path: string, method: string) {
+    try { await api(path, { method, body: method === 'POST' ? {} : undefined }); toast(t('saved')); load(); onChange(); } catch (e) { fail(e); }
+  }
+
+  return (
+    <div className="grid">
+      <section className="card stack" style={{ gridColumn: 'span 8' }}>
+        {items && KINDS.map((k) => {
+          const rows = items.filter((i) => i.kind === k);
+          return (
+            <div key={k} className="domain">
+              <h3>{t(`k_${k}` as Key)}</h3>
+              {rows.length === 0 ? <div className="muted small">{t('nothingRecorded')}</div> : (
+                <div className="rows">{rows.map((i) => (
+                  <div key={i.id}>
+                    <div className="grow">
+                      <b>{i.label}</b> {i.severity && <span className={`chip ${i.severity === 'high' ? 'chip-danger' : i.severity === 'moderate' ? 'chip-warning' : ''}`}>{t(`sev_${i.severity}` as Key)}</span>}
+                      <div className="caption muted">{fmtDate(i.recorded_at, locale)}{i.verified_by_name ? ` · ${i.verified_by_name}` : ''}{i.detail ? ` · ${i.detail}` : ''}</div>
+                    </div>
+                    {!i.verified && <span className="chip chip-warning">{t('unverified')}</span>}
+                    {!readOnly && !i.verified && <button className="btn btn-sm btn-ink" onClick={() => act(`/clinic/patients/${patient.id}/medical/${i.id}/verify`, 'POST')}>{t('verify')}</button>}
+                    {!readOnly && <button className="btn btn-sm btn-outline" onClick={() => act(`/clinic/patients/${patient.id}/medical/${i.id}`, 'DELETE')}>{t('remove')}</button>}
+                  </div>
+                ))}</div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+      {!readOnly && <AddItem patient={patient} onSaved={() => { load(); onChange(); }} />}
+    </div>
+  );
+}
+
+function AddItem({ patient, onSaved }: { patient: Patient; onSaved: () => void }) {
+  const { t, locale, fail, toast } = useApp();
+  const [f, setF] = useState({ kind: 'allergy', term: 'penicillin', label: '', severity: '', detail: '' });
+  const known = TERMS[f.kind] ?? [];
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const k = known.find((x) => x[0] === f.term);
+    const label = f.label.trim() || (k ? k[locale === 'ar' ? 1 : 2] : '');
+    const term = f.term !== 'other' && k ? f.term
+      : (label.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || `${f.kind}_other`).padEnd(2, '_');
+    try {
+      await api(`/clinic/patients/${patient.id}/medical`, { method: 'POST', body: {
+        kind: f.kind, term, label, severity: f.severity || undefined, detail: f.detail || undefined,
+      } });
+      toast(t('saved')); setF({ ...f, label: '', detail: '' }); onSaved();
+    } catch (err) { fail(err); }
+  }
+  return (
+    <aside className="card stack" style={{ gridColumn: 'span 4', alignSelf: 'start' }}>
+      <h2 className="card-t">{t('addItem')}</h2>
+      <form className="form" onSubmit={submit}>
+        <label className="lbl">{t('kind')}
+          <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, term: TERMS[e.target.value]?.[0][0] ?? 'other' })}>
+            {KINDS.map((k) => <option key={k} value={k}>{t(`k_${k}` as Key)}</option>)}
+          </select></label>
+        {known.length > 0 && (
+          <label className="lbl">{t('label')}
+            <select className="input" value={f.term} onChange={(e) => setF({ ...f, term: e.target.value })}>
+              {known.map(([code, ar, en]) => <option key={code} value={code}>{locale === 'ar' ? ar : en}</option>)}
+              <option value="other">{locale === 'ar' ? 'حاجة تانية…' : 'Something else…'}</option>
+            </select></label>
+        )}
+        {(known.length === 0 || f.term === 'other') && (
+          <label className="lbl">{t('label')}<input className="input" required value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>
+        )}
+        <label className="lbl">{t('severity')} <span className="caption muted">{t('optional')}</span>
+          <select className="input" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>
+            <option value="">—</option>
+            {['low', 'moderate', 'high'].map((s) => <option key={s} value={s}>{t(`sev_${s}` as Key)}</option>)}
+          </select></label>
+        <label className="lbl">{t('note')} <span className="caption muted">{t('optional')}</span>
+          <input className="input" value={f.detail} onChange={(e) => setF({ ...f, detail: e.target.value })} /></label>
+        <button className="btn btn-ink"><Icon name="plus" size="sm" />{t('addItem')}</button>
+      </form>
+    </aside>
+  );
+}

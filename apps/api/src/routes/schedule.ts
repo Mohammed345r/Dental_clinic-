@@ -92,11 +92,11 @@ export async function scheduleRoutes(app: FastifyInstance) {
   }));
 
   app.get('/dentists', clinic({ module: M }, async (db, ctx) => (await db.query(`
-    SELECT u.id, u.name, dp.specialty, dp.working_hours -> $1::text AS hours
+    SELECT u.id, u.name, dp.specialty, dp.working_hours -> $2 AS hours
       FROM user_branch_roles ubr JOIN users u ON u.id = ubr.user_id JOIN roles r ON r.id = ubr.role_id
       LEFT JOIN dentist_profiles dp ON dp.user_id = u.id
      WHERE ubr.branch_id = $1 AND u.is_active AND (r.template_key = 'dentist' OR dp.user_id IS NOT NULL)
-     ORDER BY u.name`, [ctx.branchId])).rows));
+     ORDER BY u.name`, [ctx.branchId, String(ctx.branchId)])).rows));
 
   app.get('/chairs', clinic({ module: M }, async (db, ctx) => {
     const n = (await db.query('SELECT chairs FROM branches WHERE id = $1', [ctx.branchId])).rows[0].chairs;
