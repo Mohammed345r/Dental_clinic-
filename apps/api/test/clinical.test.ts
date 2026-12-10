@@ -113,6 +113,27 @@ describe('medical file and chart (13.1, 5.1)', () => {
     expect((await owner.post(`/v1/clinic/patients/${patient.id}/chart`, { entries: [{ tooth: '19', condition: 'caries', state: 'existing' }] })).body.error).toBe('invalid_tooth');
   });
 
+  it('saves a whole chart edit in one request, with tooth and general notes', async () => {
+    const { owner, patient } = await clinicWithDentist();
+    const P = `/v1/clinic/patients/${patient.id}`;
+    await owner.post(`${P}/chart`, { entries: [{ tooth: '16', surfaces: ['O'], condition: 'caries', state: 'existing' }] });
+    // the chart screen clears a changed tooth, then records what it is now
+    await owner.post(`${P}/chart`, { entries: [
+      { tooth: '16', condition: 'healthy', state: 'existing' },
+      { tooth: '16', surfaces: ['O', 'M'], condition: 'filling', state: 'existing' },
+      { tooth: '16', surfaces: ['B'], condition: 'cosmetic', state: 'existing' },
+      { tooth: '46', condition: 'healthy', state: 'existing' },
+      { tooth: '46', condition: 'crown', state: 'existing' },
+    ] });
+    expect((await owner.put(`${P}/chart/notes`, { notes: [{ tooth: '16', note: 'Sensitive to cold' }, { tooth: '', note: 'Recall every 6 months' }] })).status).toBe(200);
+    const c = (await owner.get(`${P}/chart`)).body;
+    expect(c.entries.map((e: any) => `${e.tooth}:${e.condition}:${e.surfaces.join('')}`).sort()).toEqual(['16:cosmetic:B', '16:filling:MO', '46:crown:']);
+    expect(c.notes).toEqual({ '16': 'Sensitive to cold', '': 'Recall every 6 months' });
+    await owner.put(`${P}/chart/notes`, { notes: [{ tooth: '16', note: '' }] });
+    expect((await owner.get(`${P}/chart`)).body.notes).toEqual({ '': 'Recall every 6 months' });
+    expect((await owner.put(`${P}/chart/notes`, { notes: [{ tooth: '19', note: 'x' }] })).body.error).toBe('invalid_tooth');
+  });
+
   it('a receptionist cannot open the chart', async () => {
     const { t, b, patient } = await clinicWithDentist();
     const rec = await staff(app, t.token, 'receptionist', b);
@@ -228,6 +249,31 @@ describe('e-prescribing & consent (5.5)', () => {
     const list = (await owner.get(`/v1/clinic/patients/${patient.id}/consents`)).body;
     expect(list[0]).toMatchObject({ id: c.id, signer_name: 'Mona Adel', by_link: false });
     expect(list[0].signed_at).toBeTruthy();
+  });
+});
+
+describe('clinic home figures', () => {
+  it('counts what is owed and lists who owes it; a dental assistant gets no money figures', async () => {
+    const { t, owner, b, patient, proc } = await clinicWithDentist();
+    const d0 = (await owner.get('/v1/clinic/dashboard')).body;
+    expect(d0.today).toEqual({ total: 0, done: 0, here: 0, coming: 0 });
+    expect(d0.owing).toEqual({ patients: 0, amount: 0 });
+    expect(d0.revenue.series).toHaveLength(6);
+    await owner.post(`/v1/clinic/patients/${patient.id}/procedures`, { procedure_id: proc('EXAM').id });
+    await owner.post('/v1/clinic/shifts/open', { opening_float: 0 });
+    await owner.post(`/v1/clinic/patients/${patient.id}/receipts`, { payments: [{ method: 'cash', amount: 100 }] });
+    const d1 = (await owner.get('/v1/clinic/dashboard')).body;
+    expect(d1.revenue.amount).toBe(100);
+    expect(d1.owing.patients).toBe(1);
+    const owing = (await owner.get('/v1/clinic/patients?owing=1')).body;
+    expect(owing.map((p: any) => p.id)).toEqual([patient.id]);
+    expect(owing[0].balance).toBe(d1.owing.amount);
+    const asst = await staff(app, t.token, 'assistant', b);
+    const dr = (await client(app, asst.token).get('/v1/clinic/dashboard')).body;
+    expect(dr.revenue).toBeNull();
+    expect(dr.owing).toBeNull();
+    expect((await client(app, asst.token).get('/v1/clinic/patients?owing=1')).body.error).toBe('module_not_granted');
+    expect(dr.today).not.toBeNull();
   });
 });
 

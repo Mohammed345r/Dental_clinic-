@@ -7,7 +7,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { clinic } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
-import { notFound } from '../lib/errors.js';
+import { forbidden, notFound } from '../lib/errors.js';
+import { BALANCES } from './dashboard.js';
 import { createPatient } from '../services/patients.js';
 
 const M = 'PLT-HIS';
@@ -24,7 +25,16 @@ const VISIBLE = `EXISTS (SELECT 1 FROM patient_branches pb WHERE pb.patient_id =
 
 export async function patientRoutes(app: FastifyInstance) {
   app.get('/', clinic({ module: M }, async (db, ctx, req) => {
-    const q = z.object({ q: z.string().max(80).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query);
+    const q = z.object({ q: z.string().max(80).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), owing: z.enum(['1']).optional() }).parse(req.query);
+    if (q.owing) {
+      // Patients who owe the clinic, largest balance first (the home page's "unpaid balances" card).
+      if (!ctx.modules.has('RCM-BILL')) throw forbidden('module_not_granted', 'You do not have access to billing');
+      return (await db.query(`
+        SELECT p.id, p.record_no, p.first_name, p.last_name, p.mobile, p.birth_date, p.sex, round(b.balance, 2)::float AS balance
+          FROM patients p JOIN (${BALANCES}) b ON b.patient_id = p.id
+         WHERE p.is_active AND b.balance > 0 AND ($2 OR ${VISIBLE})
+         ORDER BY b.balance DESC LIMIT $3`, [ctx.visibleBranchIds, ctx.isOwner, q.limit])).rows;
+    }
     const { rows } = await db.query(`
       SELECT p.id, p.record_no, p.first_name, p.last_name, p.mobile, p.birth_date, p.sex
         FROM patients p

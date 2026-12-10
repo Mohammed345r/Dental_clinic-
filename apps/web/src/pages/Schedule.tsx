@@ -1,6 +1,6 @@
 /** Day view by chair or by dentist, booking, status moves and the waiting room (FR-SCH-01..03). */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app-context';
 import { Dialog, PageTop } from '../Shell';
@@ -12,7 +12,7 @@ export interface Appt {
   id: string; patient_id: string; dentist_id: string; chair: number; starts_at: string; ends_at: string;
   category: string; status: string; note: string | null; cancel_reason: string | null; arrived_at: string | null;
   patient_name: string; record_no: string; dentist_name: string; procedure_ar: string | null; procedure_en: string | null;
-  waiting_minutes?: number;
+  waiting_minutes?: number; procedure_id?: string | null;
   source?: string; confirmed_via?: 'clinic' | 'reply' | 'link' | null; reschedule_requested_at?: string | null;
 }
 interface Dentist { id: string; name: string; specialty: string | null; hours: { day: number; from: string; to: string }[] | null }
@@ -36,7 +36,7 @@ export function SchedulePage() {
   const { me, t, locale, fail, readOnly } = useApp();
   const tz = me!.branch.timezone;
   const [day, setDay] = useState(() => ymdIn(new Date(), tz));
-  const [by, setBy] = useState<'chair' | 'dentist'>('chair');
+  const [by, setBy] = useState<'chair' | 'dentist'>('dentist');
   const [appts, setAppts] = useState<Appt[]>([]);
   const [queue, setQueue] = useState<Appt[]>([]);
   const [dentists, setDentists] = useState<Dentist[] | null>(null);
@@ -45,6 +45,9 @@ export function SchedulePage() {
   const [open, setOpen] = useState<Appt | null>(null);
   const [profile, setProfile] = useState(false);
   const [tick, setTick] = useState(0);
+  const [params, setParams] = useSearchParams();
+  // "New appointment" on the home page opens the booking form here.
+  useEffect(() => { if (params.get('book') && dentists?.length && !readOnly) { setBooking({}); setParams({}, { replace: true }); } }, [dentists]);
 
   async function load() {
     try {
@@ -121,17 +124,19 @@ export function SchedulePage() {
         <section className="card stack c8" style={{ gridColumn: 'span 9' }}>
           <div className="hd-row">
             <h2 className="card-t">{fmtDate(`${day}T12:00:00Z`, locale)}</h2>
-            <span className="chip chip-sky dot">{t('st_booked')}</span>
-            <span className="chip chip-ink">{t('st_in_chair')}</span>
+            <span className="chip chip-sky dot">{t('catCheckup')}</span>
+            <span className="chip chip-mint dot">{t('catHygiene')}</span>
+            <span className="chip chip-warning dot">{t('catSurgery')}</span>
+            <span className="chip chip-violet dot">{t('catOrtho')}</span>
             <div className="seg" style={{ marginInlineStart: 8 }}>
-              <button className={by === 'chair' ? 'on' : ''} onClick={() => setBy('chair')}>{t('byChair')}</button>
               <button className={by === 'dentist' ? 'on' : ''} onClick={() => setBy('dentist')}>{t('byDentist')}</button>
+              <button className={by === 'chair' ? 'on' : ''} onClick={() => setBy('chair')}>{t('byChair')}</button>
             </div>
           </div>
           <div className="tlw">
             <div className="tl" style={{ minWidth: 176 + hours.length * 104 }}>
               <div className="tl-axis">{hours.map((h) => <span key={h}>{hm(h)}</span>)}</div>
-              {rows.map((row) => {
+              {rows.map((row, ri) => {
                 const wh = row.dentist?.hours?.filter((h) => h.day === weekday) ?? null;
                 return (
                   <div className="tl-row" key={row.key}>
@@ -144,7 +149,7 @@ export function SchedulePage() {
                       {wh && row.dentist?.hours?.length ? offBlocks(wh, axisFrom, axisTo).map(([a, b]) => (
                         <div key={a} className="off" style={{ insetInlineStart: pct(a), width: pct(axisFrom + b - a) }} />
                       )) : null}
-                      {isToday && nowMin >= axisFrom && nowMin <= axisTo && <div className="nowline" style={{ insetInlineStart: pct(nowMin) }} />}
+                      {isToday && nowMin >= axisFrom && nowMin <= axisTo && <div className="nowline" style={{ insetInlineStart: pct(nowMin) }}>{ri === 0 && <span className="chip chip-ink" dir="ltr">{hm(nowMin)}</span>}</div>}
                       {row.items.map((a) => {
                         const s = minutesIn(a.starts_at, tz), e = minutesIn(a.ends_at, tz) || 24 * 60;
                         const cls = a.status === 'completed' || a.status === 'no_show' ? 'done' : a.status === 'in_chair' ? 'now-ap' : a.status === 'arrived' ? 'arrived' : '';

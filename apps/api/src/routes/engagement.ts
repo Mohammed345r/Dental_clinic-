@@ -191,7 +191,7 @@ export async function engagementRoutes(app: FastifyInstance) {
 
 async function bookingTenant(slug: string) {
   const t = await withPlatform(async (db) => {
-    const row = (await db.query('SELECT id, name, slug, kind FROM tenants WHERE slug = $1', [slug])).rows[0];
+    const row = (await db.query('SELECT id, name, slug, kind, currency FROM tenants WHERE slug = $1', [slug])).rows[0];
     if (!row || row.kind !== 'clinic') return null;
     return { ...row, ent: await tenantEntitlements(db, row.id) };
   });
@@ -274,7 +274,7 @@ export async function bookingRoutes(app: FastifyInstance) {
         `SELECT pr.id, pr.name_ar, pr.name_en, pr.category, pr.default_minutes, pl.branch_id, pl.price
            FROM procedures pr JOIN price_list pl ON pl.procedure_id = pr.id WHERE pr.is_active AND pr.online_bookable ORDER BY pr.category, pr.name_en`)).rows;
       return {
-        clinic: t.name, slug: t.slug,
+        clinic: t.name, slug: t.slug, currency: t.currency,
         branches: await Promise.all(branches.map(async (b) => ({
           id: b.id, name: b.name, city: b.city, timezone: b.timezone,
           horizon_days: b.online_booking.horizon_days, deposit: b.online_booking.deposit,

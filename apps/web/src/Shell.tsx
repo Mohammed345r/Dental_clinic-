@@ -1,18 +1,24 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from './api';
 import { NavLink } from 'react-router-dom';
 import { useApp } from './app-context';
 import { fmtDate } from './i18n';
 import { Icon, LogoMark } from './icons';
 
-interface NavItem { to: string; label: Parameters<ReturnType<typeof useApp>['t']>[0]; icon: string; show: boolean }
+interface NavItem { to: string; label: Parameters<ReturnType<typeof useApp>['t']>[0]; icon: string; show: boolean; count?: number | null }
 
 export function Shell({ children }: { children: ReactNode }) {
   const { me, t, can, locale, setLocale, setBranch, signOut } = useApp();
+  const [today, setToday] = useState<number | null>(null);
+  // Nav count as in the kit: today's appointments next to the schedule.
+  useEffect(() => {
+    if (me && can('OPS-SCHED')) api<{ today: { total: number } | null }>('/clinic/dashboard').then((d) => setToday(d.today?.total ?? null)).catch(() => setToday(null));
+  }, [me?.branch.id]);
   if (!me) return null;
   const owner = me.user.is_owner;
   const nav: NavItem[] = [
     { to: '/', label: 'home', icon: 'home', show: true },
-    { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED') },
+    { to: '/schedule', label: 'schedule', icon: 'appointments', show: can('OPS-SCHED'), count: today },
     { to: '/patients', label: 'patients', icon: 'patients', show: can('PLT-HIS') },
     { to: '/messages', label: 'messages', icon: 'messages', show: can('ENG-REM') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
@@ -32,18 +38,18 @@ export function Shell({ children }: { children: ReactNode }) {
         <label className="branch">
           <Icon name="branches" />
           <div className="grow">
-            <span>{me.tenant.name}</span>
+            <b>{me.tenant.name}</b>
             {me.branches.length > 1 ? (
               <select aria-label={t('branch')} value={me.branch.id} onChange={(e) => setBranch(e.target.value)}>
                 {me.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
-            ) : <b>{me.branch.name}</b>}
+            ) : <span>{me.branch.name}</span>}
           </div>
         </label>
         <nav style={{ display: 'contents' }}>
           {nav.filter((n) => n.show).map((n) => (
             <NavLink key={n.to} to={n.to} end className={({ isActive }) => `nv ${isActive ? 'active' : ''}`}>
-              <Icon name={n.icon} />{t(n.label)}
+              <Icon name={n.icon} />{t(n.label)}{n.count ? <em className="num">{n.count}</em> : null}
             </NavLink>
           ))}
           {owner && <hr />}
@@ -57,7 +63,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Icon name="globe" size="sm" />{t('language')}
         </button>
         <div className="me">
-          <span className="av sm">{initials}</span>
+          <span className="av sm mint">{initials}</span>
           <div className="grow"><b>{me.user.name}</b><span>{owner ? t('owner') : me.user.email}</span></div>
           <button className="btn btn-sm" title={t('signOut')} aria-label={t('signOut')} onClick={signOut} style={{ padding: '0 8px' }}>
             <Icon name="logout" size="sm" className="flip" />

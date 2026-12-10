@@ -132,7 +132,27 @@ export async function patientFileRoutes(app: FastifyInstance) {
     const numbering = (await db.query('SELECT tooth_numbering FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0].tooth_numbering;
     const visits = (await db.query(
       `SELECT DISTINCT date_trunc('day', recorded_at) AS day FROM chart_entries WHERE patient_id = $1 ORDER BY 1 DESC LIMIT 100`, [id])).rows.map((r) => r.day);
-    return { patient_id: p.id, numbering, at: at ?? null, entries: await chartAt(db, id, at ?? null), history_days: visits };
+    const notes = Object.fromEntries((await db.query('SELECT tooth, note FROM chart_notes WHERE patient_id = $1', [id])).rows.map((r) => [r.tooth, r.note]));
+    const last = (await db.query(
+      `SELECT max(lower(during)) AS at FROM appointments WHERE patient_id = $1 AND status = 'completed'`, [id])).rows[0].at;
+    return { patient_id: p.id, numbering, at: at ?? null, entries: await chartAt(db, id, at ?? null), history_days: visits, notes, last_visit: last };
+  }));
+
+  // Tooth notes and the general note ('' as tooth). An empty note deletes it.
+  app.put('/:id/chart/notes', clinic({ module: 'CLN-ODO' }, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    await visiblePatient(db, ctx, id);
+    const { notes } = z.object({ notes: z.array(z.object({ tooth: z.string().max(2), note: z.string().max(1000) })).max(64) }).parse(req.body);
+    for (const n of notes) {
+      if (n.tooth && !isValidFdi(n.tooth)) throw badRequest('invalid_tooth', `${n.tooth} is not an FDI tooth number`);
+      if (n.note.trim()) {
+        await db.query(`INSERT INTO chart_notes (tenant_id, patient_id, tooth, note, updated_by) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT (patient_id, tooth) DO UPDATE SET note = EXCLUDED.note, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [ctx.tenantId, id, n.tooth, n.note.trim(), ctx.userId]);
+      } else await db.query('DELETE FROM chart_notes WHERE patient_id = $1 AND tooth = $2', [id, n.tooth]);
+    }
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'chart.notes', entity: 'patient', entityId: id, after: notes });
+    return { ok: true };
   }));
 
   const chartBody = z.object({

@@ -1,6 +1,8 @@
 /** Arabic (friendly Egyptian) and English copy. The English screen mirrors the Arabic one. */
 import { clinical } from './i18n-clinical';
 import { engagement } from './i18n-engagement';
+import { chartCopy } from './i18n-chart';
+import { homeCopy } from './i18n-home';
 export type Locale = 'ar' | 'en';
 
 const base = {
@@ -9,7 +11,7 @@ const base = {
   login: { ar: 'الإيميل أو الموبايل', en: 'Email or mobile' },
   password: { ar: 'كلمة السر', en: 'Password' },
   signOut: { ar: 'خروج', en: 'Sign out' },
-  home: { ar: 'الرئيسية', en: 'Home' },
+  home: { ar: 'النهارده', en: 'Today' },
   patients: { ar: 'المرضى', en: 'Patients' },
   users: { ar: 'فريق العمل', en: 'Team' },
   roles: { ar: 'الأدوار والصلاحيات', en: 'Roles & permissions' },
@@ -79,7 +81,7 @@ const base = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
-const dict = { ...base, ...clinical, ...engagement } satisfies Record<string, Record<Locale, string>>;
+const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy } satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof dict;
 export const translate = (locale: Locale) => (k: Key) => dict[k]?.[locale] ?? String(k);

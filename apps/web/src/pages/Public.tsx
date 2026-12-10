@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../app-context';
-import { fmtTime, ymdIn, type Key, type Locale } from '../i18n';
+import { fmtMoney, fmtTime, minutesIn, ymdIn, type Key, type Locale } from '../i18n';
 import { Icon, LogoMark } from '../icons';
 
-interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number }
+interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | number | null }
 interface Branch { id: string; name: string; city: string | null; timezone: string; horizon_days: number; deposit: { amount: number } | null; services: Service[]; dentists: { id: string; name: string; specialty: string | null }[] }
-interface Clinic { clinic: string; slug: string; branches: Branch[] }
+interface Clinic { clinic: string; slug: string; currency?: string; branches: Branch[] }
 interface Slot { starts_at: string; dentist_id: string; dentist_name: string }
 interface Visit {
   clinic: string; branch: string; timezone: string; dentist: string; starts_at: string; ends_at: string;
@@ -19,6 +19,30 @@ const dayLabel = (ymd: string, locale: Locale) => {
   const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { ...o, timeZone: 'UTC' }).format(d);
   return { wd: f({ weekday: 'short' }), d: f({ day: 'numeric' }), m: f({ month: 'short' }) };
 };
+const shortWhen = (iso: string, tz: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', timeZone: tz }).format(new Date(iso));
+const longDay = (iso: string, tz: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(new Date(iso));
+type Part = 'am' | 'pm' | 'eve';
+const partOf = (m: number): Part => (m < 12 * 60 ? 'am' : m < 17 * 60 ? 'pm' : 'eve');
+
+/** The kit's "next visit" card: primary, the day large, the dentist, then the actions. */
+function VisitCard({ v, tz, chip, children }: { v: Pick<Visit, 'starts_at' | 'dentist' | 'branch' | 'procedure_ar' | 'procedure_en'>; tz: string; chip?: ReactNode; children?: ReactNode }) {
+  const { t, locale, pick } = useApp();
+  const proc = pick({ name_ar: v.procedure_ar ?? '', name_en: v.procedure_en ?? '' });
+  return (
+    <div className="card dark next">
+      <div className="row"><span className="muted grow" style={{ fontSize: 13 }}>{t('yourVisit')}</span>{chip}</div>
+      <div className="when">{longDay(v.starts_at, tz, locale)}<br /><bdi>{fmtTime(v.starts_at, locale, tz)}</bdi></div>
+      <div className="row doc">
+        <span className="av">{v.dentist.replace(/^د\.\s*|^Dr\.?\s*/i, '').slice(0, 1)}</span>
+        <div className="grow"><b>{v.dentist}</b><span className="muted">{proc ? `${proc} · ` : ''}{v.branch}</span></div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 const longWhen = (iso: string, tz: string, locale: Locale) =>
   `${new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(new Date(iso))} · ${fmtTime(iso, locale, tz)}`;
 
@@ -50,6 +74,7 @@ export function BookingPage() {
   const [day, setDay] = useState('');
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
+  const [part, setPart] = useState<Part>('am');
   const [f, setF] = useState({ first_name: '', last_name: '', mobile: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,9 +103,15 @@ export function BookingPage() {
     if (!branch || !serviceId || !day) { setSlots(null); return; }
     setSlots(null);
     const q = new URLSearchParams({ branch_id: branch.id, procedure_id: serviceId, date: day, ...(dentistId ? { dentist_id: dentistId } : {}) });
-    api<Slot[]>(`/public/book/${slug}/slots?${q}`).then(setSlots).catch(() => setSlots([]));
+    api<Slot[]>(`/public/book/${slug}/slots?${q}`).then((r) => {
+      setSlots(r);
+      // Open on the first part of the day that has a free time.
+      const first = r[0] && branch ? partOf(minutesIn(r[0].starts_at, branch.timezone)) : 'am';
+      setPart((p) => (r.some((x) => partOf(minutesIn(x.starts_at, branch.timezone)) === p) ? p : first));
+    }).catch(() => setSlots([]));
   }, [branchId, serviceId, dentistId, day, nonce]);
 
+  const service = branch?.services.find((x) => x.id === serviceId);
   if (closed) return <PublicFrame title={c?.clinic ?? 'HOLOOL Dental'}><div className="card empty"><Icon name="appointments" size="lg" /><p>{t('bookingClosed')}</p></div></PublicFrame>;
   if (!c) return null;
 
@@ -102,13 +133,12 @@ export function BookingPage() {
   if (done) {
     return (
       <PublicFrame title={c.clinic}>
-        <div className="card stack" role="status">
-          <span className="chip chip-mint dot" style={{ alignSelf: 'flex-start' }}>{t('booked')}</span>
-          <h1 className="title" style={{ fontSize: 24, lineHeight: '32px' }}>{longWhen(done.starts_at, done.timezone, locale)}</h1>
-          <p className="muted">{pick({ name_ar: done.procedure_ar ?? '', name_en: done.procedure_en ?? '' })} · {done.dentist} · {done.branch}</p>
+        <div role="status" className="stack">
+          <VisitCard v={done} tz={done.timezone} chip={<span className="chip chip-white">{t('booked')}</span>}>
+            <div className="acts"><Link className="btn btn-white" to={`/r/${done.token}`}>{t('manageVisit')}</Link></div>
+          </VisitCard>
           {branch?.deposit && <div className="banner info">{t('depositNote')} <b className="num">{branch.deposit.amount}</b></div>}
-          <p>{t('bookedLead')}</p>
-          <Link className="btn btn-ink" to={`/r/${done.token}`}>{t('manageVisit')}</Link>
+          <p className="muted">{t('bookedLead')}</p>
         </div>
       </PublicFrame>
     );
@@ -145,7 +175,7 @@ export function BookingPage() {
             <span className="lbl">{t('chooseDay')}</span>
             <div className="days" role="radiogroup" aria-label={t('chooseDay')}>
               {days.map((d) => { const l = dayLabel(d, locale); return (
-                <button type="button" key={d} role="radio" aria-checked={d === day} className={d === day ? 'on' : ''} onClick={() => setDay(d)}>
+                <button type="button" key={d} role="radio" aria-checked={d === day} className={d === day ? 'sel' : ''} onClick={() => setDay(d)}>
                   <span>{l.wd}</span><b>{l.d}</b><span>{l.m}</span>
                 </button>
               ); })}
@@ -154,14 +184,22 @@ export function BookingPage() {
           <div className="stack" style={{ gap: 8 }}>
             <span className="lbl">{t('chooseTime')}</span>
             {slots === null ? <p className="muted small">…</p> : slots.length === 0 ? <p className="muted small">{t('noSlots')}</p> : (
-              <div className="slots" role="radiogroup" aria-label={t('chooseTime')}>
-                {slots.map((s) => (
-                  <button type="button" key={s.starts_at + s.dentist_id} role="radio" aria-checked={slot?.starts_at === s.starts_at}
-                    className={slot?.starts_at === s.starts_at ? 'on' : ''} onClick={() => setSlot(s)} title={s.dentist_name}>
-                    {fmtTime(s.starts_at, locale, branch.timezone)}
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="seg full" role="tablist">
+                  {(['am', 'pm', 'eve'] as Part[]).map((p) => {
+                    const n = slots.filter((x) => partOf(minutesIn(x.starts_at, branch.timezone)) === p).length;
+                    return <button type="button" role="tab" key={p} aria-selected={part === p} className={part === p ? 'on' : ''} disabled={!n} onClick={() => setPart(p)}>{t(`part_${p}` as Key)}</button>;
+                  })}
+                </div>
+                <div className="slots" role="radiogroup" aria-label={t('chooseTime')}>
+                  {slots.filter((x) => partOf(minutesIn(x.starts_at, branch.timezone)) === part).map((s) => (
+                    <button type="button" key={s.starts_at + s.dentist_id} role="radio" aria-checked={slot?.starts_at === s.starts_at}
+                      className={`slot ${slot?.starts_at === s.starts_at ? 'sel' : ''}`} onClick={() => setSlot(s)} title={s.dentist_name}>
+                      {fmtTime(s.starts_at, locale, branch.timezone)}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
             {slot && !dentistId && <p className="small muted">{t('dentist')}: {slot.dentist_name}</p>}
           </div>
@@ -178,8 +216,15 @@ export function BookingPage() {
           </label>
           {branch?.deposit && <div className="banner info">{t('depositNote')} <b className="num">{branch.deposit.amount}</b></div>}
           {err && <div className="banner danger" role="alert">{err}</div>}
-          <button className="btn btn-ink" disabled={busy}>{t('confirmBooking')}</button>
         </>)}
+        {branch && service && (
+          <div className="foot">
+            <div className="p">{pick(service)}<b>{service.price != null ? fmtMoney(service.price, locale, c.currency) : '—'}</b></div>
+            <button className="btn btn-ink btn-lg" disabled={busy || !slot}>
+              {slot ? <>{t('bookOn')} {shortWhen(slot.starts_at, branch.timezone, locale)} <bdi>{fmtTime(slot.starts_at, locale, branch.timezone)}</bdi></> : t('chooseTime')}
+            </button>
+          </div>
+        )}
       </form>
     </PublicFrame>
   );
@@ -211,22 +256,19 @@ export function VisitReplyPage() {
   const chip = v.status === 'confirmed' ? 'chip-mint' : v.status === 'cancelled' ? 'chip-danger' : v.status === 'booked' ? 'chip-blue' : '';
   return (
     <PublicFrame title={v.clinic}>
-      <div className="card stack">
-        <div className="row"><span className="caption muted grow">{t('yourVisit')}</span><span className={`chip dot ${chip}`}>{t(`st_${v.status}` as Key)}</span></div>
-        <h1 className="title" style={{ fontSize: 24, lineHeight: '32px' }}>{longWhen(v.starts_at, v.timezone, locale)}</h1>
-        <p className="muted">{pick({ name_ar: v.procedure_ar ?? '', name_en: v.procedure_en ?? '' })}{v.procedure_ar ? ' · ' : ''}{v.dentist} · {v.branch}</p>
-        {msg && <div className="banner info" role="status">{msg}</div>}
-        {!msg && v.reschedule_requested && open && <div className="banner warning">{t('rq_sent')}</div>}
-        {!msg && v.status === 'cancelled' && <div className="banner danger">{t('visitCancelled')}</div>}
-        {err && <div className="banner danger" role="alert">{err}</div>}
-        {open && (
-          <div className="stack" style={{ gap: 8 }}>
-            {v.status === 'booked' && <button className="btn btn-ink" disabled={busy} onClick={() => act('confirm')}>{t('confirmVisit')}</button>}
-            {!v.reschedule_requested && <button className="btn btn-outline" disabled={busy} onClick={() => act('reschedule')}>{t('changeTime')}</button>}
-            <button className="btn btn-outline danger-t" disabled={busy} onClick={() => act('cancel')}>{t('cancelVisit')}</button>
+      <VisitCard v={v} tz={v.timezone} chip={<span className={`chip ${chip || 'chip-white'}`}>{t(`st_${v.status}` as Key)}</span>}>
+        {open && (v.status === 'booked' || !v.reschedule_requested) && (
+          <div className="acts">
+            {v.status === 'booked' && <button className="btn btn-white" disabled={busy} onClick={() => act('confirm')}>{t('confirmVisit')}</button>}
+            {!v.reschedule_requested && <button className="btn btn-on-ink" disabled={busy} onClick={() => act('reschedule')}>{t('changeTime')}</button>}
           </div>
         )}
-      </div>
+      </VisitCard>
+      {msg && <div className="banner info" role="status">{msg}</div>}
+      {!msg && v.reschedule_requested && open && <div className="banner warning">{t('rq_sent')}</div>}
+      {!msg && v.status === 'cancelled' && <div className="banner danger">{t('visitCancelled')}</div>}
+      {err && <div className="banner danger" role="alert">{err}</div>}
+      {open && <button className="btn btn-outline danger-t" disabled={busy} onClick={() => act('cancel')}>{t('cancelVisit')}</button>}
     </PublicFrame>
   );
 }

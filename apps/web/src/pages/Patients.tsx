@@ -1,40 +1,54 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app-context';
 import { Dialog, PageTop } from '../Shell';
 import { Icon } from '../icons';
 
-interface Patient { id: string; record_no: string; first_name: string; last_name: string; mobile: string | null }
+interface Patient { id: string; record_no: string; first_name: string; last_name: string; mobile: string | null; balance?: number }
 
 export function PatientsPage() {
-  const { t, me, fail, toast } = useApp();
+  const { t, me, fail, toast, can, money } = useApp();
+  const [params, setParams] = useSearchParams();
+  const owing = params.get('owing') === '1' && can('RCM-BILL');
   const [rows, setRows] = useState<Patient[] | null>(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => params.get('q') ?? '');
   const [adding, setAdding] = useState(false);
   const readOnly = me!.subscription.access === 'read_only';
   const go = useNavigate();
 
   async function load(query = q) {
-    try { setRows(await api<Patient[]>(`/clinic/patients${query ? `?q=${encodeURIComponent(query)}` : ''}`)); } catch (e) { fail(e); }
+    const qs = new URLSearchParams();
+    if (query) qs.set('q', query);
+    if (owing) qs.set('owing', '1');
+    try { setRows(await api<Patient[]>(`/clinic/patients${qs.size ? `?${qs}` : ''}`)); } catch (e) { fail(e); }
   }
-  useEffect(() => { load(''); }, [me!.branch.id]);
+  useEffect(() => { load(); }, [me!.branch.id, owing]);
+  const show = (o: boolean) => setParams(o ? { owing: '1' } : {}, { replace: true });
 
   return (
     <>
       <PageTop title={t('patients')} sub={me!.branch.name}
         action={<button className="btn btn-ink" disabled={readOnly} onClick={() => setAdding(true)}><Icon name="plus" size="sm" />{t('addPatient')}</button>} />
       <div className="card stack">
-        <form className="row" onSubmit={(e) => { e.preventDefault(); load(); }}>
-          <span className="it" style={{ width: 36, height: 36 }}><Icon name="search" size="sm" /></span>
-          <input className="input grow" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('search')} />
-        </form>
+        <div className="row">
+          <form className="field grow" role="search" onSubmit={(e) => { e.preventDefault(); load(); }}>
+            <Icon name="search" size="sm" />
+            <input placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('search')} />
+          </form>
+          {can('RCM-BILL') && (
+            <div className="seg" role="tablist">
+              <button role="tab" aria-selected={!owing} className={owing ? '' : 'on'} onClick={() => show(false)}>{t('allPatients')}</button>
+              <button role="tab" aria-selected={owing} className={owing ? 'on' : ''} onClick={() => show(true)}>{t('owingTitle')}</button>
+            </div>
+          )}
+        </div>
         {rows && rows.length === 0 && <div className="empty">{t('noPatients')}</div>}
         {rows && rows.length > 0 && (
           <table className="tbl">
-            <thead><tr><th>{t('recordNo')}</th><th>{t('name')}</th><th>{t('mobile')}</th></tr></thead>
+            <thead><tr><th>{t('recordNo')}</th><th>{t('name')}</th><th>{t('mobile')}</th>{owing && <th>{t('owingOn')}</th>}</tr></thead>
             <tbody>{rows.map((p) => (
-              <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => go(`/patients/${p.id}`)}><td className="ltr muted">{p.record_no}</td><td><a href={`/patients/${p.id}`} onClick={(e) => { e.preventDefault(); go(`/patients/${p.id}`); }}><b>{p.first_name} {p.last_name}</b></a></td><td className="ltr">{p.mobile ?? '—'}</td></tr>
+              <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => go(`/patients/${p.id}`)}><td className="ltr muted">{p.record_no}</td><td><a href={`/patients/${p.id}`} onClick={(e) => { e.preventDefault(); go(`/patients/${p.id}`); }}><b>{p.first_name} {p.last_name}</b></a></td><td className="ltr">{p.mobile ?? '—'}</td>{owing && <td className="num"><b>{money(p.balance)}</b></td>}</tr>
             ))}</tbody>
           </table>
         )}
