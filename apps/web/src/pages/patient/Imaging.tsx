@@ -345,7 +345,7 @@ function Pane({ img, tool, adj, active, onFocus, onChanged, onRemoved }: {
               <label className="row caption" style={{ gap: 4 }}><input type="checkbox" checked={showAi} onChange={(e) => setShowAi(e.target.checked)} />{t('aix_show')}</label>
             </div>
             {ai.quality && ai.quality.issues.length > 0 && (
-              <div className={`banner ${ai.quality.retake_suggested ? 'warning' : ''} stack`} style={{ gap: 6 }} role="status">
+              <div className={`banner ${ai.quality.retake_suggested ? 'warning' : 'info'} stack`} style={{ gap: 6 }} role="status">
                 {ai.quality.issues.map((q) => <span key={q.code} className="caption"><b>{t(`qc_${q.code}` as Key)}</b>{q.note ? ` — ${q.note}` : ''}</span>)}
                 {ai.quality.retake_suggested && !readOnly && <>
                   <button type="button" className="btn btn-ink btn-sm" style={{ alignSelf: 'start' }} onClick={() => retakeRef.current?.click()}>{t('qc_retake')}</button>

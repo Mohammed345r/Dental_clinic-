@@ -21,7 +21,17 @@ interface ConsentDoc extends Letterhead {
   kind: 'consent'; title_ar: string; title_en: string; locale: Locale; body: string;
   signer_name: string | null; signature: string | null; device: string | null; witness: string;
 }
-type Doc = RxDoc | ConsentDoc;
+export interface ReferralDoc extends Omit<Letterhead, 'verify_url_base' | 'verify_code' | 'doc_hash' | 'patient'> {
+  kind: 'referral'; locale: Locale; to: { name: string; specialty: string | null; clinic: string | null }; reason: string; body: string;
+  patient: { name: string; record_no: string | null; age: number | null; sex: 'M' | 'F' | null };
+  images: { id: string; kind: string; taken_at: string; teeth: number[]; preview: string }[];
+  verify_url_base?: string; verify_code?: null; doc_hash?: null;
+}
+type Doc = RxDoc | ConsentDoc | ReferralDoc;
+const IMG_KIND: Record<string, [string, string]> = {
+  bitewing: ['مجنحة', 'Bitewing'], periapical: ['ذروية', 'Periapical'], panoramic: ['بانوراما', 'Panoramic'], cephalometric: ['سيفالومترية', 'Cephalometric'],
+  intraoral_photo: ['صورة داخل الفم', 'Intraoral photo'], extraoral_photo: ['صورة خارج الفم', 'Extraoral photo'], cbct: ['CBCT', 'CBCT'], scan: ['مسح', 'Scan'], other: ['صورة', 'Image'],
+};
 
 export function useQr(text: string | null) {
   const [svg, setSvg] = useState('');
@@ -38,17 +48,28 @@ export function PrintPage() {
   const nav = useNavigate();
   const [doc, setDoc] = useState<Doc | null>(null);
   useEffect(() => {
-    api<Doc>(kind === 'consent' ? `/clinic/consents/${id}/document` : `/clinic/prescriptions/${id}/document`).then(setDoc).catch(fail);
+    api<Doc>(kind === 'consent' ? `/clinic/consents/${id}/document` : kind === 'referral' ? `/clinic/referrals/${id}/document` : `/clinic/prescriptions/${id}/document`).then(setDoc).catch(fail);
   }, [kind, id]);
   const url = doc?.verify_code ? doc.verify_url_base + doc.verify_code : null;
   const qr = useQr(url);
   // A consent prints in the language it was signed in; a prescription in the language on screen.
-  const lang: Locale = doc?.kind === 'consent' ? doc.locale : locale;
+  const lang: Locale = doc?.kind === 'consent' || doc?.kind === 'referral' ? doc.locale : locale;
   const L = (ar: string, en: string) => (lang === 'ar' ? ar : en);
-  useEffect(() => { if (doc) document.title = `${doc.kind === 'rx' ? L('روشتة', 'Prescription') : L('إقرار', 'Consent')} · ${doc.patient.name}`; }, [doc]);
+  useEffect(() => { if (doc) document.title = `${doc.kind === 'rx' ? L('روشتة', 'Prescription') : doc.kind === 'referral' ? L('خطاب تحويل', 'Referral letter') : L('إقرار', 'Consent')} · ${doc.patient.name}`; }, [doc]);
 
   if (!doc) return null;
-  const draft = doc.status !== 'signed';
+  const draft = doc.kind === 'referral' ? doc.status === 'draft' : doc.status !== 'signed';
+  if (doc.kind === 'referral') return (
+    <div className="print-wrap">
+      <div className="print-bar no-print">
+        <button className="btn btn-outline" onClick={() => (history.length > 1 ? nav(-1) : window.close())}>{t('back')}</button>
+        <span className="grow caption muted">{t('printHint')}</span>
+        <button className="btn btn-ink" disabled={draft} onClick={() => window.print()}><Icon name="clinical-records" size="sm" />{t('printPdf')}</button>
+      </div>
+      {draft && <div className="banner warning no-print">{t('ref_reviewHint')}</div>}
+      <LetterSheet doc={doc} />
+    </div>
+  );
   return (
     <div className="print-wrap">
       <div className="print-bar no-print">
@@ -127,5 +148,55 @@ export function PrintPage() {
         </footer>
       </article>
     </div>
+  );
+}
+
+/** A referral letter on the clinic's letterhead, with the attached images after the text (FR-REFL-01/02). */
+export function LetterSheet({ doc }: { doc: ReferralDoc }) {
+  const lang = doc.locale;
+  const L = (ar: string, en: string) => (lang === 'ar' ? ar : en);
+  return (
+    <article className="sheet" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+      <header className="sheet-hd">
+        <div className="grow">
+          <div className="sheet-clinic">{doc.clinic}</div>
+          <div className="sheet-sub">{[doc.branch.name, doc.branch.address, doc.branch.city].filter(Boolean).join(' · ')}</div>
+          {doc.branch.phone && <div className="sheet-sub"><bdi dir="ltr">{doc.branch.phone}</bdi></div>}
+        </div>
+        {doc.dentist && (
+          <div className="sheet-dr">
+            <b>{doc.dentist.name}</b>
+            {doc.dentist.specialty && <div className="sheet-sub">{doc.dentist.specialty}</div>}
+            {doc.dentist.license_number && <div className="sheet-sub">{L('رقم الترخيص', 'Licence no.')} <bdi dir="ltr">{doc.dentist.license_number}</bdi></div>}
+          </div>
+        )}
+      </header>
+      <div className="sheet-pt">
+        <span><span className="sheet-k">{L('إلى', 'To')}</span> <b>{doc.to.name}</b>{doc.to.specialty ? ` — ${doc.to.specialty}` : ''}{doc.to.clinic ? `، ${doc.to.clinic}` : ''}</span>
+        <span><span className="sheet-k">{L('المريض', 'Patient')}</span> <b>{doc.patient.name}</b>{doc.patient.age != null ? ` (${doc.patient.age})` : ''}</span>
+        <span><span className="sheet-k">{L('التاريخ', 'Date')}</span> {fmtDate(doc.issued_at, lang)}</span>
+      </div>
+      <section className="sheet-body">
+        <h1 className="sheet-title">{L('خطاب تحويل', 'Referral letter')}</h1>
+        <p className="sheet-k" style={{ margin: 0 }}>{L('السبب', 'Reason')}: {doc.reason}</p>
+        <div className="sheet-letter">{doc.body}</div>
+        {doc.images.length > 0 && (
+          <div className="sheet-imgs">
+            {doc.images.map((i) => (
+              <figure key={i.id}>
+                <img src={i.preview} alt={`${IMG_KIND[i.kind]?.[lang === 'ar' ? 0 : 1] ?? i.kind} ${fmtDate(i.taken_at, lang)}`} />
+                <figcaption>{IMG_KIND[i.kind]?.[lang === 'ar' ? 0 : 1] ?? i.kind} · {fmtDate(i.taken_at, lang)}{i.teeth.length ? ` · ${i.teeth.join(' ')}` : ''}</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+      </section>
+      <footer className="sheet-ft">
+        <div className="grow">
+          {doc.status !== 'draft' ? <div className="sheet-dsig">{L('معتمد إلكترونيًا من', 'Approved electronically by')} <b>{doc.dentist?.name}</b></div> : <div>{L('مسودة: لسه ما اتعتمدتش', 'Draft: not approved yet')}</div>}
+        </div>
+        <span className="sheet-brand"><LogoMark /> HOLOOL Dental</span>
+      </footer>
+    </article>
   );
 }

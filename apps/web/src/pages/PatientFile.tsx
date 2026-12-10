@@ -1,4 +1,4 @@
-/** One patient's file: alerts banner on every tab (FR-HIS-02), then medical, chart, plans, account, prescriptions. */
+/** One patient's file: alerts banner on every tab (FR-HIS-02), then medical, notes, chart, perio, images, plans, account, prescriptions, referrals. */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -11,6 +11,9 @@ import { PlansTab } from './patient/Plans';
 import { BillingTab } from './patient/Billing';
 import { RxTab } from './patient/Rx';
 import { ImagingTab } from './patient/Imaging';
+import { PerioTab } from './patient/Perio';
+import { NotesTab } from './patient/Notes';
+import { ReferralsTab } from './patient/Referrals';
 
 export interface Patient {
   id: string; record_no: string; first_name: string; last_name: string; mobile: string | null; email: string | null;
@@ -20,11 +23,14 @@ export interface Alert { id: string; kind: string; term: string; label: string; 
 
 const TABS = [
   { key: 'medical', module: 'PLT-HIS' },
+  { key: 'notes', module: 'PLT-HIS' },
   { key: 'chart', module: 'CLN-ODO' },
+  { key: 'perio', module: 'CLN-PERIO' },
   { key: 'imaging', module: 'IMG-CLOUD' },
   { key: 'plans', module: 'TPL-PLAN' },
   { key: 'billing', module: 'RCM-BILL' },
   { key: 'rx', module: 'CLN-RX' },
+  { key: 'referrals', module: 'CLN-REF' },
 ] as const;
 
 export function age(birth: string | null) {
@@ -93,6 +99,9 @@ export function PatientFilePage() {
       {tab === 'plans' && <PlansTab patient={p} />}
       {tab === 'billing' && <BillingTab patient={p} />}
       {tab === 'rx' && <RxTab patient={p} onChange={loadAlerts} />}
+      {tab === 'notes' && <NotesTab patient={p} />}
+      {tab === 'perio' && <PerioTab patient={p} />}
+      {tab === 'referrals' && <ReferralsTab patient={p} />}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { fmtMoney, fmtTime, minutesIn, ymdIn, type Key, type Locale } from '../i
 import { Icon, LogoMark } from '../icons';
 import { errorText } from '../i18n-errors';
 import { SignaturePad } from '../ui';
+import { LetterSheet, type ReferralDoc } from './Print';
 
 interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | number | null }
 interface Branch { id: string; name: string; city: string | null; timezone: string; horizon_days: number; deposit: { amount: number } | null; services: Service[]; dentists: { id: string; name: string; specialty: string | null }[] }
@@ -375,5 +376,26 @@ export function ConsentSignPage() {
         <button className="btn btn-ink" disabled={!sig || busy}>{t('consentAgree')}</button>
       </form>
     </PublicFrame>
+  );
+}
+
+/** FR-REFL-02: the colleague opens the referral letter from the link in the message; no account needed. */
+export function LetterPage() {
+  const { token = '' } = useParams();
+  const { t } = useApp();
+  const [doc, setDoc] = useState<ReferralDoc | null>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => { api<ReferralDoc>(`/public/letters/${encodeURIComponent(token)}`).then(setDoc).catch(() => setMissing(true)); }, [token]);
+  useEffect(() => { if (doc) document.title = `${doc.locale === 'ar' ? 'خطاب تحويل' : 'Referral letter'} · ${doc.clinic}`; }, [doc]);
+  if (missing) return <PublicFrame title={t('ref_letter')}><p className="muted">{t('ref_linkGone')}</p></PublicFrame>;
+  if (!doc) return null;
+  return (
+    <div className="print-wrap">
+      <div className="print-bar no-print">
+        <span className="grow caption muted">{t('ref_linkHint')}</span>
+        <button className="btn btn-ink" onClick={() => window.print()}><Icon name="clinical-records" size="sm" />{t('printPdf')}</button>
+      </div>
+      <LetterSheet doc={doc} />
+    </div>
   );
 }

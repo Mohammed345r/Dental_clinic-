@@ -19,7 +19,7 @@ import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
-import { BookingPage, ConsentSignPage, VerifyPage, VisitReplyPage } from './pages/Public';
+import { BookingPage, ConsentSignPage, LetterPage, VerifyPage, VisitReplyPage } from './pages/Public';
 import { PrintPage } from './pages/Print';
 
 function Routed() {
@@ -28,13 +28,14 @@ function Routed() {
   // Patient-facing pages need no sign-in.
   // The HOLOOL team's console has its own sign-in.
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
-  if (/^\/(book|r|v|consent|reset)(\/|$)/.test(pathname)) {
+  if (/^\/(book|r|v|l|consent|reset)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
         <Route path="/r/:token" element={<VisitReplyPage />} />
         <Route path="/v/:code?" element={<VerifyPage />} />
         <Route path="/consent/:token" element={<ConsentSignPage />} />
+        <Route path="/l/:token" element={<LetterPage />} />
         <Route path="/reset/:token" element={<ResetPasswordPage />} />
       </Routes>
     );

@@ -89,7 +89,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 0.1 Hardening | Two-factor (authenticator app, SMS or e-mail code), password reset, rate limits, support access with the owner's consent, setup checklist, demo data and trial reminders (FR-TRI-01..03), payment gateways (Stripe, Moyasar, Paymob), WhatsApp Cloud / Infobip / Unifonic / SendGrid with delivery receipts, Admin console UI (§14) | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | **Done** (tax e-invoicing, ETA and ZATCA, moves to phase 4) |
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
 | 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
-| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **In progress:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16) done; perio, scribe, referral letters, bridge agent, offline next |
+| 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **In progress:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17) done; bridge agent, scans, offline next |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
@@ -207,3 +207,28 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
   model; the model adds cone cut, missing apices, overlap, wrong side, motion, positioning. A `retake`
   issue shows a warning with a Retake button; the new image is linked by `retake_of`.
   `GET /imaging/quality` (Reports page) gives images, flagged and retaken per operator and branch.
+
+## 17. Phase 2c: perio by voice, ambient scribe, referral letters (CLN-PERIO, CLN-SCRIBE, CLN-REF)
+
+- **Perio** (`domain/perio.ts`, `routes/perio.ts`, patient file → Perio). Six sites per tooth: pocket,
+  recession, bleeding, suppuration, plaque; mobility and furcation per tooth (FR-PER-01). One draft exam
+  per patient; missing teeth and implants come from the odontogram; the screen saves as you type and a
+  finished exam is frozen. Spoken or typed phrases ("سنة 16، 3 2 4، نزيف", "tooth 36 lingual 5 6 7 bleeding 2")
+  are parsed by the API into site values and shown for confirmation before they are applied (FR-PER-02);
+  the three values of a side follow the order the examiner walks the arch. Speech is recognised in the
+  browser (ar-EG / en-US). Each exam is compared with the last finished one; sites whose pocket or
+  attachment loss is 2 mm or more worse are outlined (FR-PER-03). The stored summary (mean pocket,
+  bleeding %, sites ≥4 / ≥6 mm, max attachment loss) is what the perio risk model reads (FR-PER-04).
+- **Scribe** (`routes/scribe.ts`, patient file → Notes). Recording starts only after the patient's
+  consent is recorded, verbal or signed, with who took it (FR-SCR-01). The browser transcribes as the visit
+  goes (Egyptian or Gulf Arabic, English) and also records the audio, uploaded at the end and deleted
+  after the clinic's `audio_retention_days` (default 30) by the hourly job, or at once if the recording
+  is discarded (FR-SCR-04). Ending charges the minutes against `ai_scribe_minutes` for the month
+  (FR-SCR-05). The AI drafts complaint, findings, procedures, plan, prescriptions and next visit from the
+  transcript and the record (`services/clinical-context.ts`); the dentist edits and signs, and only the
+  signed note enters `clinical_notes` (FR-SCR-03). Notes can also be typed and signed directly.
+- **Referral letters** (`routes/referrals.ts`, patient file → Referrals). One click drafts the letter
+  from the record and the reason, with the chosen radiographs attached (FR-REFL-01). Only an approved
+  letter prints or sends; editing takes it back to draft (FR-REFL-02). Sending by e-mail or WhatsApp
+  queues a message with a private link (`/l/:token`, 90 days) where the colleague reads and prints the
+  letter with the images; the link shows the patient's name and age but not the file number.

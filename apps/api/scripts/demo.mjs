@@ -137,4 +137,25 @@ for (const [buf, q] of [[await syntheticPanoramic(), 'name=opg-demo.png&kind=pan
   if (!r.ok) throw new Error(`image upload ${r.status} ${await r.text()}`);
 }
 
+// Perio: a finished exam from last time, so the next one has something to compare with.
+{
+  const UP = ['17', '16', '15', '14', '13', '12', '11', '21', '22', '23', '24', '25', '26', '27'];
+  const LO = ['47', '46', '45', '44', '43', '42', '41', '31', '32', '33', '34', '35', '36', '37'];
+  const data = {};
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  for (const tooth of [...UP, ...LO]) {
+    const sites = {};
+    for (const site of ['MB', 'B', 'DB', 'ML', 'L', 'DL']) {
+      const deep = ['16', '26', '36', '46'].includes(tooth) && site.startsWith('M');
+      sites[site] = { pd: deep ? 4 : 2 + Math.floor(rnd() * 2), rec: rnd() < 0.15 ? 1 : 0, ...(rnd() < 0.18 || deep ? { bop: true } : {}), ...(rnd() < 0.25 ? { plaque: true } : {}) };
+    }
+    data[tooth] = { sites };
+  }
+  data['18'] = { missing: true, sites: {} }; data['28'] = { missing: true, sites: {} }; data['38'] = { missing: true, sites: {} }; data['48'] = { missing: true, sites: {} };
+  const ex = await O('POST', `/clinic/patients/${mona}/perio`, {});
+  await O('PATCH', `/clinic/perio/${ex.id}`, { data });
+  await O('POST', `/clinic/perio/${ex.id}/finalize`, {});
+}
+await O('POST', `/clinic/patients/${mona}/notes`, { complaint: 'ألم خفيف مع البارد في الضرس 36', findings: 'تسوس إطباقي بعيد في 36، اللثة حوالين 36 فيها نزيف خفيف', procedures: ['كشف', 'أشعة بانوراما'], plan: 'حشو كومبوزيت 36 ثم تنظيف جير', next_visit: 'الأسبوع الجاي' });
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

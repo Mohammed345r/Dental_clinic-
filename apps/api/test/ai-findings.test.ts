@@ -117,7 +117,7 @@ describe('AI radiograph reading (FR-AIX-01..03)', () => {
     expect(report[0]).toMatchObject({ images: 2, flagged: 1, retaken: 1, retake_rate: 50 });
 
     // The model fails: the image is marked failed, the pixel check still ran.
-    const broken: AiProvider = { name: 'broken', readRadiograph: async () => { throw new Error('upstream 529'); } };
+    const broken: AiProvider = { ...fakeProvider, name: 'broken', readRadiograph: async () => { throw new Error('upstream 529'); } };
     setAiProvider(broken);
     try {
       const f = (await upload(t.token, p.id, await xray(240, 3), 'name=bright.png&kind=panoramic')).json();

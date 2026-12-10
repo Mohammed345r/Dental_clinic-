@@ -56,6 +56,10 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `حساب ${s(p.clinic)} اتوقف لعدم الدفع. بياناتك محفوظة، ادفع عشان ترجع تشتغل: ${s(p.link)}`,
     en: (p) => `${s(p.clinic)} is suspended for non-payment. Your data is kept; pay to get back to work: ${s(p.link)}`,
   },
+  referral_letter: {
+    ar: (p) => `${s(p.to)}، الدكتور ${s(p.dentist)} من ${s(p.clinic)} بعتلك خطاب إحالة لمريض. تقدر تقراه وتشوف الأشعة من هنا: ${s(p.link)}`,
+    en: (p) => `${s(p.to)}, Dr ${s(p.dentist)} at ${s(p.clinic)} has sent you a referral letter. Read it and view the radiographs here: ${s(p.link)}`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

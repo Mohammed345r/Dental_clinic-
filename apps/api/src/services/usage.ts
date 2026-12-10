@@ -9,6 +9,7 @@ export async function usage(db: Db, tenantId: string) {
            (SELECT coalesce(sum(chairs), 0) FROM branches WHERE tenant_id = $1 AND is_active)::int AS chairs,
            (SELECT count(*) FROM patients WHERE tenant_id = $1 AND is_active AND NOT is_demo)::int AS active_patients,
            (SELECT count(*) FROM outbox WHERE tenant_id = $1 AND counted AND sent_at >= date_trunc('month', now()))::int AS messages,
+           (SELECT coalesce(sum(minutes_charged), 0) FROM scribe_sessions WHERE tenant_id = $1 AND ended_at >= date_trunc('month', now()))::int AS ai_scribe_minutes,
            round((SELECT coalesce(sum(bytes), 0) FROM images WHERE tenant_id = $1 AND deleted_at IS NULL) / 1e9, 6)::float AS storage_gb`, [tenantId])).rows[0];
   return r as Record<LimitKey, number>;
 }

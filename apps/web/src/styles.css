@@ -612,3 +612,63 @@ rect.fnd-draft { fill: none; stroke: #a78bfa; stroke-dasharray: 4 3; }
 .fnd-row.rejected { opacity: .6; }
 .fnd-row:hover, .fnd-row:focus-within { border-color: var(--line-strong); }
 .stage.tool-finding { cursor: crosshair; }
+
+/* Perio chart (FR-PER-01..03) */
+.perio-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.perio-grid { border-collapse: collapse; font-size: 12px; min-width: max-content; }
+.perio-grid th, .perio-grid td { border: 1px solid var(--line); padding: 0; text-align: center; height: 24px; }
+.perio-grid thead th { background: var(--surface-100); }
+.perio-grid tbody th { text-align: start; padding: 0 8px; font-weight: 500; color: var(--ink-muted); white-space: nowrap; background: var(--surface-100); position: sticky; inset-inline-start: 0; z-index: 1; }
+.perio-grid tr.side-h th { background: var(--surface-200); color: var(--ink); font-weight: 600; }
+.perio-grid td.missing, .perio-grid th.missing { background: repeating-linear-gradient(45deg, var(--surface-100) 0 4px, var(--surface-200) 4px 8px); }
+.perio-grid .tooth-h { all: unset; cursor: pointer; display: block; padding: 4px 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.perio-grid .tooth-h:disabled { cursor: default; }
+.perio-grid .tooth-h:focus-visible { outline: 2px solid var(--primary); }
+.perio-grid th.missing .tooth-h { color: var(--ink-muted); text-decoration: line-through; }
+.perio-grid .pc { width: 20px; height: 23px; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0; }
+.perio-grid select.pc { width: 100%; appearance: none; cursor: pointer; }
+.perio-grid .pc:focus { outline: 2px solid var(--primary); outline-offset: -2px; background: var(--surface-000); }
+.perio-grid td.pd-warn { background: var(--warning-tint); }
+.perio-grid td.pd-warn .pc { color: var(--warning); font-weight: 600; }
+.perio-grid td.pd-bad { background: var(--danger-tint); }
+.perio-grid td.pd-bad .pc { color: var(--danger); font-weight: 700; }
+.perio-grid td.worse { box-shadow: inset 0 0 0 2px var(--danger); }
+.perio-grid td.flash { animation: perio-flash 1.6s ease-out; }
+@keyframes perio-flash { from { background: var(--brand-tint); } }
+.perio-grid .dot { all: unset; box-sizing: border-box; width: 12px; height: 12px; border-radius: var(--radius-full); border: 1.5px solid var(--line-strong); cursor: pointer; vertical-align: middle; }
+.perio-grid .dot:disabled { cursor: default; opacity: .5; }
+.perio-grid .dot:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.perio-grid .dot.bop.on { background: var(--danger); border-color: var(--danger); }
+.perio-grid .dot.bop.on.sup { box-shadow: 0 0 0 2px var(--warning); }
+.perio-grid .dot.plq.on { background: var(--primary); border-color: var(--primary); }
+.perio-heard { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-100); }
+.perio-heard.warn { border-color: var(--warning); }
+
+/* Notes and scribe (FR-SCR) */
+.note-card { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px 14px; display: grid; gap: 8px; }
+.note-kv { margin: 0; display: grid; gap: 6px; }
+.note-kv > div { display: grid; grid-template-columns: 140px 1fr; gap: 10px; }
+.note-kv dt { color: var(--ink-muted); font-size: 13px; }
+.note-kv dd { margin: 0; white-space: pre-wrap; }
+.note-kv ul { margin: 0; padding-inline-start: 18px; }
+@media (max-width: 700px) { .note-kv > div { grid-template-columns: 1fr; gap: 2px; } }
+.scr-live { max-height: 260px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-100); }
+.scr-live p { margin: 0 0 6px; }
+.scr-transcript summary { cursor: pointer; }
+.rec-dot::before { content: ""; width: 8px; height: 8px; border-radius: var(--radius-full); background: currentColor; animation: rec-blink 1.2s infinite; }
+@keyframes rec-blink { 50% { opacity: .2; } }
+
+/* Referral letters (FR-REFL) */
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+.ref-imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.ref-img { position: relative; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+.ref-img.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.ref-img input { position: absolute; top: 10px; inset-inline-start: 10px; }
+.ref-img img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--ink); border-radius: var(--radius-sm); }
+.ref-body { font-family: var(--font-sans); line-height: 1.7; }
+.sheet-letter { white-space: pre-wrap; line-height: 1.8; }
+.sheet-imgs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6mm; margin-top: 6mm; break-before: auto; }
+.sheet-imgs figure { margin: 0; break-inside: avoid; }
+.sheet-imgs img { width: 100%; max-height: 80mm; object-fit: contain; background: #000; }
+.sheet-imgs figcaption { font-size: 10pt; color: #475569; margin-top: 2mm; }
