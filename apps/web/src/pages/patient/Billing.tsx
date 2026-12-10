@@ -15,10 +15,17 @@ interface Account {
   totals: { charged: number; credited: number; paid: number; balance: number };
 }
 interface Shift { id: string; opened_at: string; opening_float: string }
+interface Wallet {
+  balance: number; held: number; available: number;
+  movements: { id: string; kind: string; amount: number; status: 'posted' | 'pending' | 'rejected'; refund_method: string | null; note: string | null; created_at: string; created_by_name: string; receipt_no: string | null }[];
+}
 const METHODS = ['cash', 'card', 'bank_transfer', 'local_wallet'] as const;
 
 export function BillingTab({ patient }: { patient: Patient }) {
-  const { t, locale, money, pick, fail, toast, readOnly } = useApp();
+  const { t, locale, money, pick, fail, toast, readOnly, can, me } = useApp();
+  const hasWallet = can('LOY-WALLET');
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [walletAct, setWalletAct] = useState<'refund' | 'adjust' | null>(null);
   const [acc, setAcc] = useState<Account | null>(null);
   const [shift, setShift] = useState<Shift | null | undefined>(undefined);
   const [collecting, setCollecting] = useState(false);
@@ -28,6 +35,7 @@ export function BillingTab({ patient }: { patient: Patient }) {
   const load = () => Promise.all([
     api<Account>(`/clinic/patients/${patient.id}/account`).then(setAcc),
     api<Shift | null>('/clinic/shifts/current').then((s) => setShift(s || null)),
+    hasWallet ? api<Wallet>(`/clinic/patients/${patient.id}/wallet`).then(setWallet) : null,
   ]).catch(fail);
   useEffect(() => { load(); }, [patient.id]);
 
@@ -110,9 +118,34 @@ export function BillingTab({ patient }: { patient: Patient }) {
             </div>
           </>}
         </div>
+        {hasWallet && wallet && (
+          <div className="card stack">
+            <div className="row"><h2 className="card-t grow">{t('wallet')}</h2><Icon name="payments" /></div>
+            <div className="fig num">{money(wallet.balance)}</div>
+            {wallet.held > 0 && <span className="chip chip-warning" style={{ alignSelf: 'flex-start' }}>{t('walletHeld')} {money(wallet.held)}</span>}
+            {wallet.movements.length === 0 ? <div className="muted small">{t('walletEmpty')}</div> : (
+              <div className="rows small">{wallet.movements.slice(0, 6).map((m) => (
+                <div key={m.id}>
+                  <span className="grow">{t(`wk_${m.kind}` as Key)}{m.receipt_no && <span className="muted num"> · {m.receipt_no}</span>}
+                    {m.status !== 'posted' && <span className={`chip ${m.status === 'pending' ? 'chip-warning' : 'chip-danger'}`} style={{ marginInlineStart: 6 }}>{t(`ws_${m.status}` as Key)}</span>}
+                    <span className="muted" style={{ display: 'block' }}>{fmtDate(m.created_at, locale)} · {m.created_by_name}</span></span>
+                  <b className="num" style={{ color: m.amount > 0 ? 'var(--success)' : undefined, textDecoration: m.status === 'rejected' ? 'line-through' : undefined }} dir="ltr">{m.amount > 0 ? '+' : '−'}{money(Math.abs(m.amount))}</b>
+                </div>
+              ))}</div>
+            )}
+            {!readOnly && (
+              <div className="row">
+                <button className="btn btn-sm btn-outline grow" disabled={wallet.available <= 0} onClick={() => setWalletAct('refund')}>{t('walletRefund')}</button>
+                {me!.user.is_owner && <button className="btn btn-sm btn-outline" onClick={() => setWalletAct('adjust')}>{t('walletAdjust')}</button>}
+              </div>
+            )}
+          </div>
+        )}
       </aside>
 
-      {collecting && <CollectDialog balance={acc.totals.balance} onClose={() => setCollecting(false)}
+      {walletAct && wallet && <WalletDialog kind={walletAct} available={wallet.available} owner={me!.user.is_owner} onClose={() => setWalletAct(null)}
+        onSubmit={async (body) => { if (await post(`/clinic/patients/${patient.id}/wallet/${walletAct === 'refund' ? 'refunds' : 'adjustments'}`, body)) setWalletAct(null); }} />}
+      {collecting && <CollectDialog wallet={hasWallet ? wallet?.available ?? 0 : null} balance={acc.totals.balance} onClose={() => setCollecting(false)}
         onSubmit={async (payments) => { if (await post(`/clinic/patients/${patient.id}/receipts`, { payments })) setCollecting(false); }} />}
       {closing && <CloseShiftDialog onClose={() => setClosing(false)} onDone={() => { setClosing(false); load(); }} />}
       {crediting && <CreditDialog invoice={crediting} max={crediting.total - credited(crediting.id)} onClose={() => setCrediting(null)}
@@ -132,7 +165,7 @@ function OpenShift({ onOpen }: { onOpen: (float: number) => void }) {
   );
 }
 
-function CollectDialog({ balance, onClose, onSubmit }: { balance: number; onClose: () => void; onSubmit: (p: { method: string; amount: number; reference?: string }[]) => Promise<void> }) {
+function CollectDialog({ balance, wallet, onClose, onSubmit }: { balance: number; wallet: number | null; onClose: () => void; onSubmit: (p: { method: string; amount: number; reference?: string }[]) => Promise<void> }) {
   const { t, money } = useApp();
   const [lines, setLines] = useState([{ method: 'cash', amount: Math.max(0, balance), reference: '' }]);
   const [busy, setBusy] = useState(false);
@@ -151,6 +184,7 @@ function CollectDialog({ balance, onClose, onSubmit }: { balance: number; onClos
             <label className="lbl" style={{ width: 150 }}>{t('method')}
               <select className="input" value={l.method} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)))}>
                 {METHODS.map((m) => <option key={m} value={m}>{t(`m_${m}` as Key)}</option>)}
+                {wallet !== null && wallet > 0 && <option value="patient_wallet">{t('m_patient_wallet')} ({money(wallet)})</option>}
               </select></label>
             <label className="lbl grow">{t('amount')}<input className="input" type="number" min={0.01} step="any" required value={l.amount}
               onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, amount: Number(e.target.value) } : x)))} /></label>
@@ -161,6 +195,7 @@ function CollectDialog({ balance, onClose, onSubmit }: { balance: number; onClos
         ))}
         {lines.length < 5 && <button type="button" className="btn btn-sm btn-outline" style={{ alignSelf: 'flex-start' }}
           onClick={() => setLines([...lines, { method: 'card', amount: 0, reference: '' }])}><Icon name="plus" size="sm" />{t('splitAdd')}</button>}
+        {wallet !== null && total > Math.max(0, balance) + 0.001 && <div className="banner info">{t('overToWallet')} <b className="num">{money(total - Math.max(0, balance))}</b></div>}
         <div className="acts">
           <span className="grow">{t('total')} <b className="num">{money(total)}</b></span>
           <button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button>
@@ -210,6 +245,47 @@ function CreditDialog({ invoice, max, onClose, onSubmit }: { invoice: { number: 
         <label className="lbl">{t('amount')}<input className="input" type="number" min={0.01} max={max} step="any" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></label>
         <label className="lbl">{t('reason')}<input className="input" required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button><button className="btn btn-ink">{t('creditNote')}</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Refund out of the wallet (owner approves; FR-WAL-05) or an owner adjustment. */
+function WalletDialog({ kind, available, owner, onClose, onSubmit }: {
+  kind: 'refund' | 'adjust'; available: number; owner: boolean; onClose: () => void; onSubmit: (b: unknown) => Promise<void>;
+}) {
+  const { t, money } = useApp();
+  const [amount, setAmount] = useState(kind === 'refund' ? available : 0);
+  const [dir, setDir] = useState<1 | -1>(1);
+  const [method, setMethod] = useState('cash');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={t(kind === 'refund' ? 'walletRefund' : 'walletAdjust')} onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true);
+        try { await onSubmit(kind === 'refund' ? { amount: Number(amount), method, note } : { amount: dir * Number(amount), note }); } finally { setBusy(false); }
+      }}>
+        <div className="small muted">{t('walletAvailable')}: <b className="num">{money(available)}</b></div>
+        {kind === 'adjust' && (
+          <div className="seg">
+            <button type="button" className={dir === 1 ? 'on' : ''} onClick={() => setDir(1)}>{t('walletAdd')}</button>
+            <button type="button" className={dir === -1 ? 'on' : ''} onClick={() => setDir(-1)}>{t('walletDeduct')}</button>
+          </div>
+        )}
+        <div className="row">
+          <label className="lbl grow">{t('amount')}<input className="input" type="number" min={0.01} max={kind === 'refund' || dir === -1 ? available : undefined} step="any" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></label>
+          {kind === 'refund' && <label className="lbl" style={{ width: 160 }}>{t('method')}
+            <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+              {(['cash', 'card', 'bank_transfer'] as const).map((m) => <option key={m} value={m}>{t(`m_${m}` as Key)}</option>)}
+            </select></label>}
+        </div>
+        <label className="lbl">{t('reason')}<input className="input" required minLength={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        {kind === 'refund' && <div className="banner info">{t(owner ? 'refundOwnerNow' : 'refundNeedsOwner')}</div>}
+        <div className="acts">
+          <button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button>
+          <button className="btn btn-ink" disabled={busy || amount <= 0}>{kind === 'refund' ? `${t('walletRefund')} ${money(amount)}` : t('save')}</button>
+        </div>
       </form>
     </Dialog>
   );

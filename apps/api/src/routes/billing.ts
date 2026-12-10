@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { nextNumber } from '../services/numbering.js';
 import { visiblePatient } from '../services/patients.js';
+import { lockWallet, walletBalance, walletMove } from '../services/wallet.js';
 
 const M = 'RCM-BILL';
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -24,16 +25,19 @@ export async function account(db: Db, patientId: string) {
             json_agg(json_build_object('method', p.method, 'amount', p.amount, 'reference', p.reference)) AS payments
        FROM receipts r JOIN payments p ON p.receipt_id = r.id JOIN users u ON u.id = r.received_by
       WHERE r.patient_id = $1 GROUP BY r.id, u.name ORDER BY r.received_at`, [patientId])).rows;
+  // Money a receipt put into the wallet (an overpayment) is not applied to charges.
+  const toWallet = Number((await db.query(
+    `SELECT coalesce(sum(amount), 0) AS s FROM wallet_movements WHERE patient_id = $1 AND kind = 'overpayment' AND status = 'posted'`, [patientId])).rows[0].s);
   const invoices = (await db.query(
     `SELECT id, number, kind, total, reason, original_invoice_id, issued_at FROM invoices WHERE patient_id = $1 ORDER BY issued_at`, [patientId])).rows;
   const charged = charges.reduce((s, c) => s + Number(c.amount), 0);
   const credited = invoices.filter((i) => i.kind === 'credit_note').reduce((s, i) => s + Number(i.total), 0);
-  const paid = receipts.reduce((s, r) => s + Number(r.total), 0);
+  const paid = receipts.reduce((s, r) => s + Number(r.total), 0) - toWallet;
   return {
     charges: charges.map((c) => ({ ...c, amount: Number(c.amount) })),
     receipts: receipts.map((r) => ({ ...r, total: Number(r.total) })),
     invoices: invoices.map((i) => ({ ...i, total: Number(i.total) })),
-    totals: { charged: r2(charged), credited: r2(credited), paid: r2(paid), balance: r2(charged - credited - paid) },
+    totals: { charged: r2(charged), credited: r2(credited), paid: r2(paid), to_wallet: r2(toWallet), balance: r2(charged - credited - paid) },
   };
 }
 
@@ -79,11 +83,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const byMethod = (await db.query(
       `SELECT p.method, sum(p.amount)::numeric AS total FROM payments p JOIN receipts r ON r.id = p.receipt_id WHERE r.shift_id = $1 GROUP BY p.method`, [s.id])).rows;
     const cash = Number(byMethod.find((m) => m.method === 'cash')?.total ?? 0);
-    const expected = r2(Number(s.opening_float) + cash);
+    // Cash refunds from patient wallets paid out of this drawer (FR-WAL-05).
+    const refunds = -Number((await db.query(
+      `SELECT coalesce(sum(amount), 0) AS s FROM wallet_movements WHERE shift_id = $1 AND status = 'posted' AND refund_method = 'cash'`, [s.id])).rows[0].s);
+    const expected = r2(Number(s.opening_float) + cash - refunds);
     const row = (await db.query(
       `UPDATE cash_shifts SET closed_at = now(), closed_by = $2, expected_cash = $3, counted_cash = $4, note = $5 WHERE id = $1 RETURNING *`,
       [s.id, ctx.userId, expected, b.counted_cash, b.note ?? null])).rows[0];
-    const result = { ...row, by_method: byMethod.map((m) => ({ method: m.method, total: Number(m.total) })), difference: r2(b.counted_cash - expected) };
+    const result = { ...row, cash_refunds: r2(refunds), by_method: byMethod.map((m) => ({ method: m.method, total: Number(m.total) })), difference: r2(b.counted_cash - expected) };
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'shift.close', entity: 'cash_shift', entityId: s.id, after: result });
     return result;
   }));
@@ -98,13 +105,16 @@ export async function billingRoutes(app: FastifyInstance) {
         amount: z.number().positive(), reference: z.string().max(120).optional(),
       })).min(1).max(5),
     }).parse(req.body);
-    if (b.payments.some((p) => p.method === 'patient_wallet')) {
-      // TODO(LOY-WALLET 16.3): pay from the patient wallet balance.
-      throw badRequest('wallet_not_available', 'Paying from the patient wallet is not available yet');
-    }
+    const wallet = ctx.ent.modules.has('LOY-WALLET');
+    const fromWallet = r2(b.payments.filter((p) => p.method === 'patient_wallet').reduce((s, p) => s + p.amount, 0));
+    if (fromWallet > 0 && !wallet) throw badRequest('wallet_not_available', 'The patient wallet is not in your package');
     const shift = await openShift(db, ctx);
     if (!shift) throw conflict('no_open_shift', 'Open your cash shift before collecting payments');
     const total = r2(b.payments.reduce((s, p) => s + p.amount, 0));
+    if (wallet) await lockWallet(db, id);
+    const owed = Math.max(0, (await account(db, id)).totals.balance);
+    // The wallet pays what is owed, never more (FR-WAL-04).
+    if (fromWallet > owed + 0.001) throw badRequest('wallet_over_due', 'Pay from the wallet only what the patient owes', { owed });
     const number = await nextNumber(db, ctx.tenantId, 'receipt');
     const rid = (await db.query(
       'INSERT INTO receipts (tenant_id, number, patient_id, branch_id, shift_id, total, received_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
@@ -112,9 +122,17 @@ export async function billingRoutes(app: FastifyInstance) {
     for (const p of b.payments) {
       await db.query('INSERT INTO payments (tenant_id, receipt_id, method, amount, reference) VALUES ($1,$2,$3,$4,$5)', [ctx.tenantId, rid, p.method, p.amount, p.reference ?? null]);
     }
-    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'payment.receive', entity: 'receipt', entityId: rid, after: { number, total, payments: b.payments } });
+    let credited = 0;
+    if (wallet) {
+      if (fromWallet > 0) await walletMove(db, { tenantId: ctx.tenantId, patientId: id, kind: 'payment', amount: -fromWallet, receiptId: rid, userId: ctx.userId });
+      // An overpayment goes to the wallet automatically (FR-WAL-03).
+      credited = r2(total - owed);
+      if (credited > 0) await walletMove(db, { tenantId: ctx.tenantId, patientId: id, kind: 'overpayment', amount: credited, receiptId: rid, userId: ctx.userId });
+      else credited = 0;
+    }
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'payment.receive', entity: 'receipt', entityId: rid, after: { number, total, payments: b.payments, to_wallet: credited } });
     reply.status(201);
-    return { id: rid, number, total, balance: (await account(db, id)).totals.balance };
+    return { id: rid, number, total, to_wallet: credited, balance: (await account(db, id)).totals.balance, wallet: wallet ? await walletBalance(db, id) : null };
   }));
 
   // ── Invoice the patient's uninvoiced charges (FR-BIL-03)

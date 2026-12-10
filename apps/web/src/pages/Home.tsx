@@ -29,7 +29,7 @@ const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0
 const addDay = (ymd: string) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
 export function HomePage() {
-  const { me, t, locale, can, money, fail, readOnly } = useApp();
+  const { me, t, locale, can, money, fail, readOnly, toast } = useApp();
   const m = me!;
   const tz = m.branch.timezone;
   const nav = useNavigate();
@@ -39,6 +39,13 @@ export function HomePage() {
   const [dentists, setDentists] = useState<Dentist[]>([]);
   const [chart, setChart] = useState<ChartEntry[] | null>(null);
   const [q, setQ] = useState('');
+  const [refunds, setRefunds] = useState<{ id: string; patient_id: string; patient_name: string; amount: number; refund_method: string; note: string; created_by_name: string }[]>([]);
+  const loadRefunds = () => { if (m.user.is_owner && can('LOY-WALLET')) api<typeof refunds>('/clinic/wallet/refunds').then(setRefunds).catch(() => setRefunds([])); };
+  useEffect(loadRefunds, [m.branch.id]);
+  async function decide(id: string, approve: boolean) {
+    try { await api(`/clinic/wallet/refunds/${id}/decide`, { method: 'POST', body: { approve } }); toast(t('saved')); } catch (e) { fail(e); }
+    loadRefunds();
+  }
   const [, setTick] = useState(0);
   const sched = can('OPS-SCHED');
 
@@ -110,6 +117,21 @@ export function HomePage() {
         )}
         {sched && <Link to="/schedule?book=1" className={`btn btn-ink ${readOnly ? 'disabled' : ''}`} aria-disabled={readOnly}><Icon name="plus" size="sm" />{t('newAppt')}</Link>}
       </header>
+
+      {refunds.length > 0 && (
+        <section className="card stack" aria-label={t('refundsWaiting')}>
+          <div className="row"><h3 className="card-t grow">{t('refundsWaiting')}</h3><span className="chip chip-warning">{refunds.length}</span></div>
+          <div className="rows">{refunds.map((r) => (
+            <div key={r.id} className="row">
+              <div className="grow"><Link to={`/patients/${r.patient_id}?tab=billing`}><b>{r.patient_name}</b></Link>
+                <span className="muted small" style={{ display: 'block' }}>{t(`m_${r.refund_method}` as Key)} · {r.note} · {r.created_by_name}</span></div>
+              <b className="num">{money(-r.amount)}</b>
+              <button className="btn btn-sm btn-outline danger-t" disabled={readOnly} onClick={() => decide(r.id, false)}>{t('reject')}</button>
+              <button className="btn btn-sm btn-ink" disabled={readOnly} onClick={() => decide(r.id, true)}>{t('approve')} {money(-r.amount)}</button>
+            </div>
+          ))}</div>
+        </section>
+      )}
 
       <div className="bento">
         {dash?.today && (

@@ -3,6 +3,7 @@ import { clinical } from './i18n-clinical';
 import { engagement } from './i18n-engagement';
 import { chartCopy } from './i18n-chart';
 import { homeCopy } from './i18n-home';
+import { opsCopy } from './i18n-ops';
 export type Locale = 'ar' | 'en';
 
 const base = {
@@ -81,7 +82,7 @@ const base = {
   error: { ar: 'حصلت مشكلة، جرّب تاني', en: 'Something went wrong, try again' },
 } satisfies Record<string, Record<Locale, string>>;
 
-const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy } satisfies Record<string, Record<Locale, string>>;
+const dict = { ...base, ...clinical, ...engagement, ...chartCopy, ...homeCopy, ...opsCopy } satisfies Record<string, Record<Locale, string>>;
 
 export type Key = keyof typeof dict;
 export const translate = (locale: Locale) => (k: Key) => dict[k]?.[locale] ?? String(k);
