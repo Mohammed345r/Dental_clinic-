@@ -4,7 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import './styles.css';
 import { AppProvider, useApp } from './app-context';
 import { Shell } from './Shell';
-import { LoginPage } from './pages/Login';
+import { LoginPage, ResetPasswordPage } from './pages/Login';
+import { AccountPage } from './pages/Account';
 import { HomePage } from './pages/Home';
 import { PatientsPage } from './pages/Patients';
 import { UsersPage } from './pages/Users';
@@ -23,13 +24,14 @@ function Routed() {
   const { me } = useApp();
   const { pathname } = useLocation();
   // Patient-facing pages need no sign-in.
-  if (/^\/(book|r|v|consent)(\/|$)/.test(pathname)) {
+  if (/^\/(book|r|v|consent|reset)(\/|$)/.test(pathname)) {
     return (
       <Routes>
         <Route path="/book/:slug" element={<BookingPage />} />
         <Route path="/r/:token" element={<VisitReplyPage />} />
         <Route path="/v/:code?" element={<VerifyPage />} />
         <Route path="/consent/:token" element={<ConsentSignPage />} />
+        <Route path="/reset/:token" element={<ResetPasswordPage />} />
       </Routes>
     );
   }
@@ -46,6 +48,7 @@ function Routed() {
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/team" element={<UsersPage />} />
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/subscription" element={<SubscriptionPage />} />

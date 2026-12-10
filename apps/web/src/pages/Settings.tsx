@@ -24,6 +24,7 @@ export function SettingsPage() {
       <div className="grid">
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
+        <SecurityCard />
         <BranchesCard />
       </div>
     </>
@@ -197,6 +198,34 @@ function BranchesCard() {
           {!readOnly && <button className="btn btn-sm btn-outline" onClick={() => setEdit(b)}>{t('edit')}</button>}
         </div>
       ))}</div>
+    </section>
+  );
+}
+
+/** FR-SEC-01/02: the owner can require a second factor for everyone, and sets the inactivity sign-out. */
+function SecurityCard() {
+  const { t, fail, toast, readOnly } = useApp();
+  const [s, setS] = useState<{ require_2fa: boolean; session_timeout_min: number; staff: { total: number; with_app: number; with_mobile: number } } | null>(null);
+  useEffect(() => { api<typeof s>('/clinic/security').then(setS).catch(fail); }, []);
+  if (!s) return null;
+  async function save(next: { require_2fa: boolean; session_timeout_min: number }) {
+    try { const r = await api<typeof next>('/clinic/security', { method: 'PUT', body: next }); setS({ ...s!, ...r }); toast(t('saved')); } catch (x) { fail(x); }
+  }
+  return (
+    <section className="card c12 stack" aria-labelledby="sec-t">
+      <h2 className="card-t" id="sec-t">{t('securityTitle')}</h2>
+      <div className="row" style={{ alignItems: 'flex-start', gap: 24, flexWrap: 'wrap' }}>
+        <div className="row grow" style={{ alignItems: 'flex-start', gap: 12, minWidth: 280 }}>
+          <button type="button" role="switch" className="switch" aria-checked={s.require_2fa} aria-label={t('require2fa')} disabled={readOnly} onClick={() => save({ require_2fa: !s.require_2fa, session_timeout_min: s.session_timeout_min })} />
+          <span><b>{t('require2fa')}</b><span className="caption muted" style={{ display: 'block' }}>{t('require2faHint')}</span>
+            <span className="caption" style={{ display: 'block' }}>{t('staffWithApp')} <b className="num">{s.staff.with_app}</b> / <span className="num">{s.staff.total}</span> · {t('staffWithMobile')} <b className="num">{s.staff.with_mobile}</b></span></span>
+        </div>
+        <label className="lbl" style={{ width: 220 }}>{t('sessionTimeout')}
+          <select className="input" value={s.session_timeout_min} disabled={readOnly} onChange={(e) => save({ require_2fa: s.require_2fa, session_timeout_min: Number(e.target.value) })}>
+            {[10, 15, 30, 60, 120, 240, 480].map((m) => <option key={m} value={m}>{m < 60 ? `${m} ${t('minutesUnit')}` : `${m / 60} ${t('hoursUnit')}`}</option>)}
+          </select>
+        </label>
+      </div>
     </section>
   );
 }

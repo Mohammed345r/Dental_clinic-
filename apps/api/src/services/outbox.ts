@@ -25,12 +25,20 @@ export const devProvider: Provider & { sent: { channel: Channel; to: string; tex
   async send(m) {
     if (m.to.endsWith('0000')) throw new Error('gateway rejected the number');
     this.sent.push(m);
+    // Local development has no gateway: print what would have gone out (sign-in codes included).
+    if (!process.env.VITEST) console.log(`[dev ${m.channel} → ${m.to}] ${m.text.replace(/\n/g, ' ⏎ ')}`);
     return { ref: `dev-${randomBytes(6).toString('hex')}` };
   },
 };
 // TODO(ENG-REM): WhatsApp Cloud API and SMS gateways per country (Vodafone/Infobip EG, Unifonic SA/AE), chosen by tenant country.
 let provider: Provider = devProvider;
 export const setProvider = (p: Provider) => { provider = p; };
+
+/**
+ * Sends straight away, outside the queue: one-time sign-in and reset codes must not sit in the
+ * outbox table in clear text, and are useless if they arrive late.
+ */
+export const sendNow = (m: { channel: Channel; to: string; text: string }) => provider.send(m);
 
 export async function enqueue(db: Db, m: {
   tenantId: string | null; channel: Channel; template: string; recipient: string; payload: Record<string, unknown>;

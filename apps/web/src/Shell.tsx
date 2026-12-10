@@ -65,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
         <div className="me">
           <span className="av sm mint">{initials}</span>
-          <div className="grow"><b>{me.user.name}</b><span>{owner ? t('owner') : me.user.email}</span></div>
+          <NavLink to="/account" className="grow me-link" title={t('myAccount')}><b>{me.user.name}</b><span>{owner ? t('owner') : me.user.email}</span></NavLink>
           <button className="btn btn-sm" title={t('signOut')} aria-label={t('signOut')} onClick={signOut} style={{ padding: '0 8px' }}>
             <Icon name="logout" size="sm" className="flip" />
           </button>

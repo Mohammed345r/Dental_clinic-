@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { rateLimit } from '../lib/rate-limit.js';
 import type { Db } from '../db/pool.js';
 import { withPlatform, withTenant } from '../db/tx.js';
 import { clinic } from '../http/guards.js';
@@ -299,10 +300,11 @@ export async function bookingRoutes(app: FastifyInstance) {
     });
   });
 
-  // TODO(NFR): rate-limit per IP and mobile, and add a CAPTCHA, before this is public.
+  // NFR: limited per address (all public routes) and per mobile number. TODO(NFR): a CAPTCHA once bots show up.
   app.post('/book/:slug', async (req, reply) => {
     const t = await bookingTenant((req.params as { slug: string }).slug);
     const b = bookBody.parse(req.body);
+    rateLimit(`book-mobile:${b.mobile}`, 5, 60 * 60_000);
     return withTenant(t.id, async (db) => {
       const br = await bookableBranch(db, b.branch_id);
       const p = await bookableProcedure(db, b.procedure_id);

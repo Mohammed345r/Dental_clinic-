@@ -288,6 +288,22 @@ export async function clinicRoutes(app: FastifyInstance) {
     return { ok: true };
   }));
 
+  // ── Security settings (FR-SEC-01, FR-SEC-02) — owner only
+  app.get('/security', clinic({ ownerOnly: true }, async (db, ctx) => {
+    const t = (await db.query('SELECT require_2fa, session_timeout_min FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0];
+    const staff = (await db.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE totp_enabled_at IS NOT NULL)::int AS with_app,
+                                          count(*) FILTER (WHERE mobile IS NOT NULL)::int AS with_mobile FROM users WHERE is_active`)).rows[0];
+    return { ...t, staff };
+  }));
+  app.put('/security', clinic({ ownerOnly: true }, async (db, ctx, req) => {
+    const b = z.object({ require_2fa: z.boolean(), session_timeout_min: z.number().int().min(5).max(480) }).parse(req.body);
+    const before = (await db.query('SELECT require_2fa, session_timeout_min FROM tenants WHERE id = $1', [ctx.tenantId])).rows[0];
+    const after = (await db.query('UPDATE tenants SET require_2fa = $2, session_timeout_min = $3 WHERE id = $1 RETURNING require_2fa, session_timeout_min',
+      [ctx.tenantId, b.require_2fa, b.session_timeout_min])).rows[0];
+    await audit(db, { ...actor(ctx), action: 'tenant.security', entity: 'tenant', entityId: ctx.tenantId, before, after });
+    return after;
+  }));
+
   // ── Branches (FR-TEN-02), limited by the package (FR-SUB-04)
   app.get('/branches', clinic({}, async (db, ctx) =>
     (await db.query('SELECT id, name, city, address, phone, chairs, is_active FROM branches WHERE id = ANY($1::uuid[]) OR $2 ORDER BY created_at', [ctx.visibleBranchIds, ctx.isOwner])).rows));

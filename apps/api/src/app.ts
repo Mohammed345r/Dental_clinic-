@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { HttpError } from './lib/errors.js';
+import { publicLimit } from './lib/rate-limit.js';
 import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
@@ -34,6 +35,11 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
     if (pg.code === '23505') return reply.status(409).send({ error: 'duplicate', message: 'Already exists', details: pg.constraint });
     app.log.error(err);
     return reply.status(500).send({ error: 'internal', message: 'Something went wrong' });
+  });
+
+  // NFR: public and webhook endpoints are limited per address before any work is done.
+  app.addHook('onRequest', async (req) => {
+    if (req.url.startsWith('/v1/public/') || req.url.startsWith('/v1/hooks/')) publicLimit(req.ip, req.method);
   });
 
   app.get('/health', async () => ({ ok: true }));
