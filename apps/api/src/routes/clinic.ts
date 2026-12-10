@@ -10,6 +10,7 @@ import { missingDependencies } from '../domain/package-rules.js';
 import { loadCatalog } from '../services/access.js';
 import { packageView } from '../services/packages.js';
 import { assertWithinLimit, usage } from '../services/usage.js';
+import { copyPriceList } from '../services/clinical-setup.js';
 
 const IAM = 'PLT-IAM';
 const actor = (ctx: ClinicCtx) => ({ tenantId: ctx.tenantId, actorKind: 'user' as const, actorId: ctx.userId });
@@ -246,6 +247,28 @@ export async function clinicRoutes(app: FastifyInstance) {
     return after;
   }));
 
+  // FR-USR-05: dentist professional profile; working hours per branch block slots (FR-SCH-02).
+  app.put('/users/:id/dentist-profile', clinic({}, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    if (id !== ctx.userId && !ctx.modules.has(IAM)) throw forbidden('module_not_granted', 'Your role does not include User management');
+    const slot = z.object({ day: z.number().int().min(0).max(6), from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) })
+      .refine((x) => x.to > x.from, 'to must be after from');
+    const b = z.object({
+      license_number: z.string().min(1).max(60), specialty: z.string().min(1).max(60),
+      commission_scheme: z.record(z.string(), z.unknown()).default({}),
+      working_hours: z.record(z.string().uuid(), z.array(slot)).default({}),
+    }).parse(req.body);
+    const u = await userView(db, id);
+    if (!u) throw notFound('User not found');
+    const before = (await db.query('SELECT * FROM dentist_profiles WHERE user_id = $1', [id])).rows[0] ?? null;
+    const after = (await db.query(
+      `INSERT INTO dentist_profiles (user_id, tenant_id, license_number, specialty, commission_scheme, working_hours) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (user_id) DO UPDATE SET license_number = $3, specialty = $4, commission_scheme = $5, working_hours = $6 RETURNING *`,
+      [id, ctx.tenantId, b.license_number, b.specialty, JSON.stringify(b.commission_scheme), JSON.stringify(b.working_hours)])).rows[0];
+    await audit(db, { ...actor(ctx), action: 'user.dentist_profile', entity: 'user', entityId: id, before, after });
+    return after;
+  }));
+
   // FR-USR-04: deactivate at once; sessions are revoked and every request re-checks them.
   app.post('/users/:id/deactivate', clinic({ module: IAM }, async (db, ctx, req) => {
     const { id } = req.params as { id: string };
@@ -278,6 +301,7 @@ export async function clinicRoutes(app: FastifyInstance) {
     const ownerRole = (await db.query('SELECT id FROM roles WHERE is_owner')).rows[0].id;
     await db.query(`INSERT INTO user_branch_roles (user_id, tenant_id, branch_id, role_id)
                     SELECT id, tenant_id, $1, $2 FROM users WHERE is_owner AND is_active`, [row.id, ownerRole]);
+    await copyPriceList(db, ctx.tenantId, row.id);
     await audit(db, { ...actor(ctx), action: 'branch.create', entity: 'branch', entityId: row.id, after: row });
     reply.status(201);
     return row;

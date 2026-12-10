@@ -1,0 +1,158 @@
+/** Billing & payments — RCM-BILL (FR-BIL-01..03). */
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { Db } from '../db/pool.js';
+import { clinic, type ClinicCtx } from '../http/guards.js';
+import { audit } from '../lib/audit.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { nextNumber } from '../services/numbering.js';
+import { visiblePatient } from '../services/patients.js';
+
+const M = 'RCM-BILL';
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+async function openShift(db: Db, ctx: ClinicCtx) {
+  return (await db.query('SELECT * FROM cash_shifts WHERE branch_id = $1 AND opened_by = $2 AND closed_at IS NULL', [ctx.branchId, ctx.userId])).rows[0] ?? null;
+}
+
+export async function account(db: Db, patientId: string) {
+  const charges = (await db.query(
+    `SELECT c.id, c.description, c.tooth, c.amount, c.posted_at, c.invoice_id, c.branch_id, pr.name_ar, pr.name_en
+       FROM charges c LEFT JOIN procedures pr ON pr.id = c.procedure_id WHERE c.patient_id = $1 ORDER BY c.posted_at`, [patientId])).rows;
+  const receipts = (await db.query(
+    `SELECT r.id, r.number, r.total, r.received_at, u.name AS received_by,
+            json_agg(json_build_object('method', p.method, 'amount', p.amount, 'reference', p.reference)) AS payments
+       FROM receipts r JOIN payments p ON p.receipt_id = r.id JOIN users u ON u.id = r.received_by
+      WHERE r.patient_id = $1 GROUP BY r.id, u.name ORDER BY r.received_at`, [patientId])).rows;
+  const invoices = (await db.query(
+    `SELECT id, number, kind, total, reason, original_invoice_id, issued_at FROM invoices WHERE patient_id = $1 ORDER BY issued_at`, [patientId])).rows;
+  const charged = charges.reduce((s, c) => s + Number(c.amount), 0);
+  const credited = invoices.filter((i) => i.kind === 'credit_note').reduce((s, i) => s + Number(i.total), 0);
+  const paid = receipts.reduce((s, r) => s + Number(r.total), 0);
+  return {
+    charges: charges.map((c) => ({ ...c, amount: Number(c.amount) })),
+    receipts: receipts.map((r) => ({ ...r, total: Number(r.total) })),
+    invoices: invoices.map((i) => ({ ...i, total: Number(i.total) })),
+    totals: { charged: r2(charged), credited: r2(credited), paid: r2(paid), balance: r2(charged - credited - paid) },
+  };
+}
+
+export async function billingRoutes(app: FastifyInstance) {
+  app.get('/patients/:id/account', clinic({ module: M }, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    await visiblePatient(db, ctx, id);
+    return account(db, id);
+  }));
+
+  // Statement: one chronological ledger with a running balance (FR-BIL-03).
+  app.get('/patients/:id/statement', clinic({ module: M }, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    const p = await visiblePatient(db, ctx, id);
+    const a = await account(db, id);
+    const lines = [
+      ...a.charges.map((c) => ({ at: c.posted_at, kind: 'charge', ref: c.tooth ? `${c.description} · ${c.tooth}` : c.description, debit: c.amount, credit: 0 })),
+      ...a.receipts.map((r) => ({ at: r.received_at, kind: 'payment', ref: r.number, debit: 0, credit: r.total })),
+      ...a.invoices.filter((i) => i.kind === 'credit_note').map((i) => ({ at: i.issued_at, kind: 'credit_note', ref: i.number, debit: 0, credit: i.total })),
+    ].sort((x, y) => new Date(x.at).getTime() - new Date(y.at).getTime());
+    let bal = 0;
+    return { patient: { id: p.id, name: `${p.first_name} ${p.last_name}`, record_no: p.record_no },
+      lines: lines.map((l) => ({ ...l, balance: (bal = r2(bal + l.debit - l.credit)) })), totals: a.totals };
+  }));
+
+  // ── Cash drawer per shift (FR-BIL-03)
+  app.get('/shifts/current', clinic({ module: M }, async (db, ctx) => openShift(db, ctx)));
+
+  app.post('/shifts/open', clinic({ module: M }, async (db, ctx, req, reply) => {
+    const { opening_float } = z.object({ opening_float: z.number().min(0).default(0) }).parse(req.body);
+    if (await openShift(db, ctx)) throw conflict('shift_open', 'You already have an open shift in this branch');
+    const row = (await db.query('INSERT INTO cash_shifts (tenant_id, branch_id, opened_by, opening_float) VALUES ($1,$2,$3,$4) RETURNING *',
+      [ctx.tenantId, ctx.branchId, ctx.userId, opening_float])).rows[0];
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'shift.open', entity: 'cash_shift', entityId: row.id, after: row });
+    reply.status(201);
+    return row;
+  }));
+
+  app.post('/shifts/close', clinic({ module: M }, async (db, ctx, req) => {
+    const b = z.object({ counted_cash: z.number().min(0), note: z.string().max(500).optional() }).parse(req.body);
+    const s = await openShift(db, ctx);
+    if (!s) throw notFound('No open shift');
+    const byMethod = (await db.query(
+      `SELECT p.method, sum(p.amount)::numeric AS total FROM payments p JOIN receipts r ON r.id = p.receipt_id WHERE r.shift_id = $1 GROUP BY p.method`, [s.id])).rows;
+    const cash = Number(byMethod.find((m) => m.method === 'cash')?.total ?? 0);
+    const expected = r2(Number(s.opening_float) + cash);
+    const row = (await db.query(
+      `UPDATE cash_shifts SET closed_at = now(), closed_by = $2, expected_cash = $3, counted_cash = $4, note = $5 WHERE id = $1 RETURNING *`,
+      [s.id, ctx.userId, expected, b.counted_cash, b.note ?? null])).rows[0];
+    const result = { ...row, by_method: byMethod.map((m) => ({ method: m.method, total: Number(m.total) })), difference: r2(b.counted_cash - expected) };
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'shift.close', entity: 'cash_shift', entityId: s.id, after: result });
+    return result;
+  }));
+
+  // ── Collect a payment; several lines = split payment (FR-BIL-02)
+  app.post('/patients/:id/receipts', clinic({ module: M }, async (db, ctx, req, reply) => {
+    const { id } = req.params as { id: string };
+    await visiblePatient(db, ctx, id);
+    const b = z.object({
+      payments: z.array(z.object({
+        method: z.enum(['cash', 'card', 'bank_transfer', 'local_wallet', 'patient_wallet']),
+        amount: z.number().positive(), reference: z.string().max(120).optional(),
+      })).min(1).max(5),
+    }).parse(req.body);
+    if (b.payments.some((p) => p.method === 'patient_wallet')) {
+      // TODO(LOY-WALLET 16.3): pay from the patient wallet balance.
+      throw badRequest('wallet_not_available', 'Paying from the patient wallet is not available yet');
+    }
+    const shift = await openShift(db, ctx);
+    if (!shift) throw conflict('no_open_shift', 'Open your cash shift before collecting payments');
+    const total = r2(b.payments.reduce((s, p) => s + p.amount, 0));
+    const number = await nextNumber(db, ctx.tenantId, 'receipt');
+    const rid = (await db.query(
+      'INSERT INTO receipts (tenant_id, number, patient_id, branch_id, shift_id, total, received_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+      [ctx.tenantId, number, id, ctx.branchId, shift.id, total, ctx.userId])).rows[0].id;
+    for (const p of b.payments) {
+      await db.query('INSERT INTO payments (tenant_id, receipt_id, method, amount, reference) VALUES ($1,$2,$3,$4,$5)', [ctx.tenantId, rid, p.method, p.amount, p.reference ?? null]);
+    }
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'payment.receive', entity: 'receipt', entityId: rid, after: { number, total, payments: b.payments } });
+    reply.status(201);
+    return { id: rid, number, total, balance: (await account(db, id)).totals.balance };
+  }));
+
+  // ── Invoice the patient's uninvoiced charges (FR-BIL-03)
+  app.post('/patients/:id/invoices', clinic({ module: M }, async (db, ctx, req, reply) => {
+    const { id } = req.params as { id: string };
+    await visiblePatient(db, ctx, id);
+    const { charge_ids } = z.object({ charge_ids: z.array(z.string().uuid()).optional() }).parse(req.body ?? {});
+    const charges = (await db.query(
+      `SELECT id, amount FROM charges WHERE patient_id = $1 AND invoice_id IS NULL AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[])) FOR UPDATE`,
+      [id, charge_ids ?? null])).rows;
+    if (!charges.length) throw badRequest('nothing_to_invoice', 'No uninvoiced charges');
+    const total = r2(charges.reduce((s, c) => s + Number(c.amount), 0));
+    const number = await nextNumber(db, ctx.tenantId, 'invoice');
+    const inv = (await db.query(
+      `INSERT INTO invoices (tenant_id, number, patient_id, branch_id, total, issued_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [ctx.tenantId, number, id, ctx.branchId, total, ctx.userId])).rows[0];
+    await db.query('UPDATE charges SET invoice_id = $1 WHERE id = ANY($2::uuid[])', [inv.id, charges.map((c) => c.id)]);
+    // TODO(RCM-EINV 11.7): submit to ETA (Egypt) / ZATCA (KSA) and store the QR and clearance id.
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'invoice.issue', entity: 'invoice', entityId: inv.id, after: { number, total, charges: charges.length } });
+    reply.status(201);
+    return { ...inv, total: Number(inv.total) };
+  }));
+
+  app.post('/invoices/:invoiceId/credit-note', clinic({ module: M }, async (db, ctx, req, reply) => {
+    const { invoiceId } = req.params as { invoiceId: string };
+    const b = z.object({ amount: z.number().positive(), reason: z.string().min(3).max(300) }).parse(req.body);
+    const inv = (await db.query(`SELECT * FROM invoices WHERE id = $1 AND kind = 'invoice' FOR UPDATE`, [invoiceId])).rows[0];
+    if (!inv) throw notFound('Invoice not found');
+    await visiblePatient(db, ctx, inv.patient_id);
+    const credited = Number((await db.query(`SELECT coalesce(sum(total), 0) AS s FROM invoices WHERE original_invoice_id = $1`, [invoiceId])).rows[0].s);
+    if (b.amount > r2(Number(inv.total) - credited)) throw badRequest('credit_too_high', 'The credit is more than what is left on the invoice');
+    const number = await nextNumber(db, ctx.tenantId, 'credit_note');
+    const cn = (await db.query(
+      `INSERT INTO invoices (tenant_id, number, kind, patient_id, branch_id, total, reason, original_invoice_id, issued_by)
+       VALUES ($1,$2,'credit_note',$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [ctx.tenantId, number, inv.patient_id, ctx.branchId, b.amount, b.reason, invoiceId, ctx.userId])).rows[0];
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'invoice.credit_note', entity: 'invoice', entityId: cn.id, after: { number, amount: b.amount, of: inv.number }, reason: b.reason });
+    reply.status(201);
+    return { ...cn, total: Number(cn.total) };
+  }));
+}

@@ -28,8 +28,12 @@ export async function patientRoutes(app: FastifyInstance) {
     const { rows } = await db.query(`
       SELECT p.id, p.record_no, p.first_name, p.last_name, p.mobile, p.birth_date, p.sex
         FROM patients p
-       WHERE p.is_active AND ($2 OR ${VISIBLE})
-         AND ($3::text IS NULL OR p.first_name || ' ' || p.last_name ILIKE '%' || $3 || '%' OR p.mobile LIKE $3 || '%' OR p.record_no = $3)
+       WHERE p.is_active
+         AND (($2 OR ${VISIBLE})
+              AND ($3::text IS NULL OR p.first_name || ' ' || p.last_name ILIKE '%' || $3 || '%' OR p.mobile LIKE $3 || '%' OR p.record_no = $3)
+              -- An exact mobile, record or national-ID match finds the patient's shared file from any branch,
+              -- so a returning patient is booked into this branch instead of being registered twice.
+              OR $3::text IS NOT NULL AND (p.mobile = $3 OR p.record_no = $3 OR p.national_id = $3))
        ORDER BY p.created_at DESC LIMIT $4`, [ctx.visibleBranchIds, ctx.isOwner, q.q ?? null, q.limit]);
     return rows;
   }));

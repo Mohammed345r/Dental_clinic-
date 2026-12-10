@@ -47,6 +47,7 @@ export const MODULES: ModuleSeed[] = [
 
   // 03 Treatment
   { code: 'TPL-PLAN', domain: '03 Treatment', en: 'Staged, priced treatment plans', ar: 'خطط العلاج المرحلية بالأسعار', status: 'NEW', kind: 'core' },
+  { code: 'TPL-DISC', domain: '03 Treatment', en: 'Discount approval', ar: 'اعتماد الخصومات', status: 'NEW', kind: 'core' },
   { code: 'TPL-TRACK', domain: '03 Treatment', en: 'Unaccepted-treatment tracker', ar: 'متابعة العلاج غير المقبول', status: 'NEW', kind: 'core' },
   { code: 'TPL-PVIEW', domain: '03 Treatment', en: 'Patient-view AI findings', ar: 'عرض النتائج للمريض', status: 'NEW', kind: 'optional' },
   { code: 'TPL-SMILE', domain: '03 Treatment', en: 'Smile simulation', ar: 'محاكاة الابتسامة', status: 'NEW', kind: 'optional' },
@@ -154,6 +155,7 @@ const G = {
   coaching: ['LOY-COACH'],
   ask: ['PLT-ASK'],
   iam: ['PLT-IAM'],
+  discount: ['TPL-DISC'],
 };
 
 export interface RoleTemplateSeed { key: string; en: string; ar: string; isOwner?: boolean; modules: string[] }
@@ -162,7 +164,7 @@ export const ROLE_TEMPLATES: RoleTemplateSeed[] = [
   { key: 'owner', en: 'Clinic Owner', ar: 'صاحب العيادة', isOwner: true, modules: [] },
   { key: 'branch_manager', en: 'Branch Manager', ar: 'مدير الفرع', modules: [
     ...G.patientFile, ...G.scheduling, ...G.instalments, ...G.tracker, ...G.frontDesk, ...G.inbox, ...G.billing,
-    ...G.insurance, ...G.wallet, ...G.lab, ...G.partners, ...G.inventory, ...G.kpi, ...G.coaching, ...G.ask, ...G.iam] },
+    ...G.insurance, ...G.wallet, ...G.lab, ...G.partners, ...G.inventory, ...G.kpi, ...G.coaching, ...G.ask, ...G.iam, ...G.discount] },
   { key: 'dentist', en: 'Dentist', ar: 'طبيب أسنان', modules: [
     ...G.patientFile, ...G.scheduling, ...G.charting, ...G.imaging, ...G.prediction, ...G.plans, ...G.tracker,
     ...G.tele, ...G.lab, ...G.kpi, ...G.coaching, ...G.ask] },

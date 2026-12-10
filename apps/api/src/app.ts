@@ -8,6 +8,11 @@ import { publicRoutes } from './routes/public.js';
 import { adminRoutes } from './routes/admin.js';
 import { clinicRoutes } from './routes/clinic.js';
 import { patientRoutes } from './routes/patients.js';
+import { patientFileRoutes } from './routes/patient-file.js';
+import { scheduleRoutes } from './routes/schedule.js';
+import { planRoutes } from './routes/plans.js';
+import { billingRoutes } from './routes/billing.js';
+import { publicConsentRoutes, rxRoutes } from './routes/rx.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false });
@@ -21,6 +26,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
       return reply.status(400).send({ error: 'validation', message: 'Invalid input', details: err.issues });
     }
     const pg = err as { code?: string; constraint?: string };
+    if (pg.code === '23P01') return reply.status(409).send({ error: 'slot_taken', message: 'The dentist or the chair is already booked at this time', details: pg.constraint });
     if (pg.code === '23505') return reply.status(409).send({ error: 'duplicate', message: 'Already exists', details: pg.constraint });
     app.log.error(err);
     return reply.status(500).send({ error: 'internal', message: 'Something went wrong' });
@@ -32,5 +38,11 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(adminRoutes, { prefix: '/v1/admin' });
   await app.register(clinicRoutes, { prefix: '/v1/clinic' });
   await app.register(patientRoutes, { prefix: '/v1/clinic/patients' });
+  await app.register(patientFileRoutes, { prefix: '/v1/clinic/patients' });
+  await app.register(scheduleRoutes, { prefix: '/v1/clinic/schedule' });
+  await app.register(planRoutes, { prefix: '/v1/clinic' });
+  await app.register(billingRoutes, { prefix: '/v1/clinic' });
+  await app.register(rxRoutes, { prefix: '/v1/clinic' });
+  await app.register(publicConsentRoutes, { prefix: '/v1/public' });
   return app;
 }

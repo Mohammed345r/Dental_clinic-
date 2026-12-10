@@ -2,6 +2,7 @@
 import type { Db } from '../db/pool.js';
 import { hashPassword } from '../lib/password.js';
 import { audit } from '../lib/audit.js';
+import { setupClinic } from './clinical-setup.js';
 
 export interface SignupInput {
   clinicName: string;
@@ -21,16 +22,17 @@ export interface SignupInput {
 }
 
 const DAY = 86_400_000;
+const TZ: Record<string, string> = { EG: 'Africa/Cairo', SA: 'Asia/Riyadh', AE: 'Asia/Dubai', OTHER: 'UTC' };
 
 export async function provisionTenant(db: Db, input: SignupInput) {
   const tenantId = (await db.query(
-    `INSERT INTO tenants (kind, name, country) VALUES ($1, $2, $3) RETURNING id`,
-    [input.kind, input.clinicName, input.country])).rows[0].id as string;
+    `INSERT INTO tenants (kind, name, country, currency) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [input.kind, input.clinicName, input.country, input.currency])).rows[0].id as string;
 
   const branchIds: string[] = [];
   for (let i = 0; i < input.branches; i++) {
     const name = i === 0 ? (input.locale === 'ar' ? 'الفرع الرئيسي' : 'Main branch') : (input.locale === 'ar' ? `فرع ${i + 1}` : `Branch ${i + 1}`);
-    branchIds.push((await db.query('INSERT INTO branches (tenant_id, name) VALUES ($1, $2) RETURNING id', [tenantId, name])).rows[0].id);
+    branchIds.push((await db.query('INSERT INTO branches (tenant_id, name, timezone) VALUES ($1, $2, $3) RETURNING id', [tenantId, name, TZ[input.country]])).rows[0].id);
   }
 
   const now = Date.now();
@@ -61,6 +63,8 @@ export async function provisionTenant(db: Db, input: SignupInput) {
   for (const b of branchIds) {
     await db.query('INSERT INTO user_branch_roles (user_id, tenant_id, branch_id, role_id) VALUES ($1, $2, $3, $4)', [ownerId, tenantId, b, ownerRoleId]);
   }
+
+  if (input.kind === 'clinic') await setupClinic(db, tenantId, branchIds, input.currency);
 
   await audit(db, { tenantId, actorKind: 'system', actorId: null, action: 'tenant.create', entity: 'tenant', entityId: tenantId,
     after: { name: input.clinicName, mode: input.mode, packageVersionId: input.packageVersionId, branches: input.branches } });

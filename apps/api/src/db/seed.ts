@@ -8,6 +8,7 @@ import { pool } from './pool.js';
 import { withPlatform } from './tx.js';
 import { MODULES, ROLE_TEMPLATES } from '../domain/catalog-data.js';
 import { hashPassword } from '../lib/password.js';
+import { DRUGS } from '../domain/clinical-data.js';
 
 const core = (aud: 'clinic' | 'partner') => MODULES.filter((m) => (m.audience ?? 'clinic') === aud && m.kind === 'core').map((m) => m.code);
 
@@ -64,6 +65,12 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
       `INSERT INTO role_templates (key, name_ar, name_en, is_owner, sort_order) VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (key) DO NOTHING RETURNING key`, [t.key, t.ar, t.en, !!t.isOwner, i])).rowCount;
     if (fresh) await db.query('INSERT INTO role_template_modules SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [t.key, [...new Set(t.modules)]]);
+  }
+  for (const d of DRUGS) {
+    await db.query(
+      `INSERT INTO drugs (id, generic, name_en, name_ar, form, strength, classes) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (id) DO UPDATE SET generic=$2, name_en=$3, name_ar=$4, form=$5, strength=$6, classes=$7`,
+      [d.id, d.generic, d.en, d.ar, d.form, d.strength, d.classes]);
   }
   await db.query(
     `INSERT INTO platform_users (email, name, password_hash, role) VALUES ($1, 'HOLOOL Admin', $2, 'admin') ON CONFLICT (email) DO NOTHING`,
