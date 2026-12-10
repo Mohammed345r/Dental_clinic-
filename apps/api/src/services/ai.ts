@@ -57,7 +57,10 @@ export interface AiProvider {
   insuranceText(i: { task: InsuranceTask; context: string; question?: string; locale: 'ar' | 'en' }): Promise<{ text: string; sources: string[] } & Usage>;
   /** FR-MED-04/08: a lab result, report or prescription the patient uploaded, read into proposed entries. */
   readHealthDocument(i: { body: Buffer; type: string; name: string; locale: 'ar' | 'en' }): Promise<HealthRead & Usage>;
+  /** FR-SUR-01: how close a lower third molar's roots are to the inferior alveolar canal on a CBCT view. */
+  nerveProximity(i: { body: Buffer; width: number; height: number; tooth: '38' | '48'; locale: 'ar' | 'en' }): Promise<NerveRead & Usage>;
 }
+export interface NerveRead { proximity: 'no_contact' | 'within_2mm' | 'contact'; confidence: number; note: string }
 
 export type InsuranceTask = 'narrative' | 'appeal' | 'question';
 export const HEALTH_KINDS = ['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination'] as const;
@@ -121,6 +124,15 @@ For each finding give:
 Do not report what is not visible; an empty list is a valid answer.
 
 Also judge the image itself: cone_cut, missing_apices (periapicals), overlap (contacts not open on bitewings), overexposed, underexposed, wrong_side (a marker or anatomy shows the side or orientation is wrong), motion, positioning. Use severity "retake" only when the image cannot answer the clinical question; otherwise "minor".`;
+
+const NerveSchema = z.object({ proximity: z.enum(['no_contact', 'within_2mm', 'contact']), confidence: z.number(), note: z.string() });
+const NERVE_SYSTEM = `You look at a CBCT view (a cross-section or panoramic reconstruction) for a dentist planning the removal of a lower third molar.
+Judge how close the roots of the named tooth are to the inferior alveolar canal:
+- contact: the canal touches or is crossed by a root, its cortex is interrupted, or the root darkens where it crosses the canal;
+- within_2mm: the canal is separate but less than about 2 mm from the roots;
+- no_contact: 2 mm or more of bone between them.
+If the canal or the tooth cannot be seen, choose the closer class and say so with a low confidence. confidence from 0 to 1. note: one short sentence a dentist would write.
+The dentist confirms or changes your answer before it is used.`;
 
 const NoteSchema = z.object({
   complaint: z.string(), findings: z.string(), procedures: z.array(z.string()), plan: z.string(),
@@ -200,6 +212,24 @@ export function claudeProvider(client = new Anthropic()): AiProvider {
       if (res.stop_reason === 'refusal') throw new Error(`model declined (${res.stop_details?.category ?? 'no category'})`);
       if (res.stop_reason === 'max_tokens' || !res.parsed_output) throw new Error(`no usable answer (${res.stop_reason})`);
       return { ...res.parsed_output, model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
+    },
+    async nerveProximity(i) {
+      const [w, h] = modelSize(i.width, i.height);
+      const png = await sharp(i.body).resize(w, h, { fit: 'fill' }).png().toBuffer();
+      const res = await client.beta.messages.parse({
+        model: MODEL, max_tokens: 4000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'high', format: betaZodOutputFormat(NerveSchema) },
+        system: NERVE_SYSTEM,
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
+          { type: 'text', text: `Tooth ${i.tooth} (FDI). Write the note in ${i.locale === 'ar' ? 'Arabic (Egyptian clinical register)' : 'English'}.` },
+        ] }],
+      });
+      if (res.stop_reason === 'refusal') throw new Error(`model declined (${res.stop_details?.category ?? 'no category'})`);
+      if (res.stop_reason === 'max_tokens' || !res.parsed_output) throw new Error(`no usable answer (${res.stop_reason})`);
+      const o = res.parsed_output;
+      return { proximity: o.proximity, confidence: Math.min(Math.max(o.confidence, 0), 1), note: o.note.slice(0, 500), model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens };
     },
     async readRadiograph(img) {
       const [w, h] = modelSize(img.width, img.height);
@@ -302,6 +332,12 @@ export const fakeProvider: AiProvider = {
     }
     return { entries, summary: entries.length ? (ar ? `لقينا ${entries.length} بند في الملف. راجعهم قبل الحفظ.` : `Found ${entries.length} items. Check them before saving.`) : (ar ? 'مقدرناش نقرا بيانات طبية من الملف ده.' : 'No medical data could be read from this file.'),
       model: 'fake-reader', inputTokens: 0, outputTokens: 0 };
+  },
+  async nerveProximity(i) {
+    const ar = i.locale === 'ar';
+    return i.tooth === '48'
+      ? { proximity: 'contact', confidence: 0.78, note: ar ? 'القناة السنية السفلية ملامسة لجذور الضرس وفيه انقطاع في القشرة' : 'Canal in contact with the roots, cortex interrupted', model: 'fake-reader', inputTokens: 0, outputTokens: 0 }
+      : { proximity: 'within_2mm', confidence: 0.7, note: ar ? 'القناة قريبة من الجذور بأقل من ٢ مم' : 'Canal within 2 mm of the roots', model: 'fake-reader', inputTokens: 0, outputTokens: 0 };
   },
   async readRadiograph(img) {
     const t = img.teeth.length ? String(img.teeth[0]) : '16';

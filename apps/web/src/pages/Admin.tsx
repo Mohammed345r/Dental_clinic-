@@ -43,7 +43,7 @@ export function AdminApp() {
   useEffect(() => { const h = () => setSignedIn(false); window.addEventListener('holool:admin-out', h); return () => window.removeEventListener('holool:admin-out', h); }, []);
   if (!signedIn) return <AdminLogin onIn={() => setSignedIn(true)} />;
   const nav: [string, Key, string][] = [['clinics', 'ad_clinics', 'clinic'], ['packages', 'ad_packages', 'payments'], ['addons', 'ad_addons', 'supplies'],
-    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
+    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['models', 'adm_models', 'ai-spark'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
   return (
     <div className="app">
       <aside className="rail" aria-label={t('adminConsole')}>
@@ -63,6 +63,7 @@ export function AdminApp() {
           <Route path="addons" element={<AddonsCoupons />} />
           <Route path="roles" element={<RoleTemplates />} />
           <Route path="modules" element={<Modules />} />
+          <Route path="models" element={<PredictionModels />} />
           <Route path="devices" element={<Devices />} />
           <Route path="leads" element={<Leads />} />
           <Route path="settings" element={<PlatformSettings />} />
@@ -118,6 +119,7 @@ function Clinics() {
   const [pkgs] = useAdm<Pkg[]>('/admin/packages');
   const [q, setQ] = useState('');
   const [act, setAct] = useState<{ kind: 'extend' | 'suspend' | 'package' | 'support'; tn: Tenant } | null>(null);
+  const [pilot, setPilot] = useState<Tenant | null>(null);
   const shown = (rows ?? []).filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()));
   const count = (s: string) => (rows ?? []).filter((r) => r.state === s).length;
   const mrr = useMemo(() => {
@@ -152,6 +154,7 @@ function Clinics() {
                   {r.support && <button className="btn btn-sm btn-ink" onClick={() => setAct({ kind: 'support', tn: r })}>{t('ad_openSupport')}</button>}
                   {['trial', 'past_due', 'suspended'].includes(r.state) && <button className="btn btn-sm btn-outline" onClick={() => setAct({ kind: 'extend', tn: r })}>{t('ad_extendTrial')}</button>}
                   <button className="btn btn-sm btn-outline" onClick={() => setAct({ kind: 'package', tn: r })}>{t('ad_changePackage')}</button>
+                  {r.kind !== 'partner' && <button className="btn btn-sm btn-outline" onClick={() => setPilot(r)}>{t('prd_pilot')}</button>}
                   {r.state !== 'suspended' && r.state !== 'cancelled' && <button className="btn btn-sm btn-outline danger-t" onClick={() => setAct({ kind: 'suspend', tn: r })}>{t('ad_suspend')}</button>}
                 </div></td>
               </tr>
@@ -160,6 +163,7 @@ function Clinics() {
         </section>
       </div>
       {act && <TenantAction act={act} pkgs={pkgs ?? []} onClose={() => setAct(null)} onDone={() => { setAct(null); load(); }} />}
+      {pilot && <PilotModules tn={pilot} onClose={() => setPilot(null)} />}
     </>
   );
 }
@@ -434,6 +438,96 @@ function Modules() {
           <td className="ltr small muted">{m.requires.join(', ') || '—'}</td></tr>)}</tbody>
       </table></section>
     </>
+  );
+}
+
+// ───────────────────────────── Prediction models (FR-PRD-05/06)
+interface ModelVersion { version: string; notes_ar: string; notes_en: string; released_at: string; is_active: boolean; activated_at: string | null; scores: number; insufficient: number; clinics: number; feedback: number; agreement: number | null; accuracy: number | null; outcomes: number }
+interface Model { code: string; label: 'live' | 'pilot'; pilot_clinics: number | null; versions: ModelVersion[] }
+
+function PredictionModels() {
+  const { t, locale, pick } = useApp();
+  const [models, load] = useAdm<Model[]>('/admin/prediction-models');
+  const [mods] = useAdm<Mod[]>('/admin/modules');
+  const [act, setAct] = useState<{ model: string; v: ModelVersion; back: boolean } | null>(null);
+  const name = (code: string) => { const m = mods?.find((x) => x.code === code); return m ? pick(m) : code; };
+  return (
+    <>
+      <PageTop title={t('adm_models')} sub={t('adm_modelsLead')} />
+      <div className="stack" style={{ gap: 16 }}>
+        {(models ?? []).map((m) => {
+          const live = m.versions.find((v) => v.is_active);
+          return (
+            <section key={m.code} className="card stack" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <h2 className="card-t grow" style={{ margin: 0 }}>{name(m.code)} <span className="caption muted ltr">{m.code}</span></h2>
+                {m.label === 'pilot' && <span className="chip chip-violet">{t('prd_pilot')}</span>}
+                {m.pilot_clinics !== null && <span className="chip">{t('adm_pilotClinics')}: <b className="num">{m.pilot_clinics}</b></span>}
+              </div>
+              {m.label === 'pilot' && <span className="caption muted">{t('adm_pilotHint')}</span>}
+              <table className="tbl">
+                <thead><tr><th>{t('prd_version')}</th><th>{t('ad_status')}</th><th className="end">{t('adm_scores')}</th><th className="end">{t('adm_clinicsUsing')}</th><th className="end">{t('adm_agreement')}</th><th className="end">{t('adm_accuracy')}</th><th /></tr></thead>
+                <tbody>{m.versions.map((v) => {
+                  const older = live && new Date(v.released_at) <= new Date(live.released_at) && v.version < live.version;
+                  return (
+                    <tr key={v.version}>
+                      <td><b className="ltr num">{v.version}</b><div className="caption muted">{locale === 'ar' ? v.notes_ar : v.notes_en}</div></td>
+                      <td>{v.is_active ? <span className="chip chip-mint">{t('adm_live')}</span> : <span className="caption muted">{fmtDate(v.released_at, locale)}</span>}</td>
+                      <td className="end num">{v.scores}{v.insufficient > 0 && <div className="caption muted">{t('prd_insufficient')}: {v.insufficient}</div>}</td>
+                      <td className="end num">{v.clinics}</td>
+                      <td className="end num">{v.agreement === null ? '—' : `${v.agreement}%`}<div className="caption muted">{v.feedback} {t('prd_votes')}</div></td>
+                      <td className="end num">{v.accuracy === null ? '—' : `${v.accuracy}%`}<div className="caption muted">{v.outcomes} {t('adm_outcomes')}</div></td>
+                      <td className="end">{!v.is_active && <button className="btn btn-sm btn-outline" onClick={() => setAct({ model: m.code, v, back: !!older })}>{older ? t('adm_rollback') : t('adm_makeLive')}</button>}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </section>
+          );
+        })}
+      </div>
+      {act && <ActivateVersion act={act} onClose={() => setAct(null)} onDone={() => { setAct(null); load(); }} />}
+    </>
+  );
+}
+
+function ActivateVersion({ act, onClose, onDone }: { act: { model: string; v: ModelVersion; back: boolean }; onClose: () => void; onDone: () => void }) {
+  const { t, fail, toast } = useApp();
+  const [reason, setReason] = useState('');
+  const title = `${act.back ? t('adm_rollback') : t('adm_makeLive')} · ${act.v.version}`;
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <form className="stack" onSubmit={async (e: FormEvent) => {
+        e.preventDefault();
+        try { await adm(`/admin/prediction-models/${act.model}/activate`, { method: 'POST', body: { version: act.v.version, reason } }); toast(t('saved')); onDone(); } catch (x) { fail(x); }
+      }}>
+        <label className="lbl">{t('reason')}<input className="input" required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} /><span className="caption muted">{t('ad_reasonHint')}</span></label>
+        <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button><button className="btn btn-ink">{title}</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+function PilotModules({ tn, onClose }: { tn: Tenant; onClose: () => void }) {
+  const { t, pick, fail, toast } = useApp();
+  const [rows, load] = useAdm<{ code: string; name_ar: string; name_en: string; status: string; enabled: boolean }[]>(`/admin/tenants/${tn.id}/pilot-modules`);
+  const [reason, setReason] = useState('');
+  async function toggle(code: string, enabled: boolean) {
+    if (reason.trim().length < 3) { fail(new ApiError(400, 'validation_failed', t('ad_reasonHint'))); return; }
+    try { await adm(`/admin/tenants/${tn.id}/pilot-modules`, { method: 'POST', body: { module_code: code, enabled, reason } }); toast(t('saved')); load(); } catch (x) { fail(x); }
+  }
+  return (
+    <Dialog title={`${t('prd_pilot')} · ${tn.name}`} onClose={onClose}>
+      <div className="stack">
+        <span className="caption muted">{t('adm_pilotHint')}</span>
+        <label className="lbl">{t('reason')}<input className="input" required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} /><span className="caption muted">{t('ad_reasonHint')}</span></label>
+        <div className="rows">{(rows ?? []).map((r) => (
+          <div key={r.code}><span className="grow">{pick(r)} <span className="caption muted ltr">{r.code}</span></span>
+            <label className="row caption" style={{ gap: 6 }}><input type="checkbox" checked={r.enabled} onChange={(e) => toggle(r.code, e.target.checked)} />{r.enabled ? t('adm_live') : '—'}</label></div>
+        ))}</div>
+        <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('close')}</button></div>
+      </div>
+    </Dialog>
   );
 }
 

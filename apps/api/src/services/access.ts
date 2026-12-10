@@ -40,6 +40,9 @@ export async function tenantEntitlements(db: Db, tenantId: string): Promise<Enti
       UNION
       SELECT a.module_code FROM subscription_addons sa JOIN addons a ON a.id = sa.addon_id
        WHERE sa.tenant_id = $1 AND sa.is_active AND a.module_code IS NOT NULL
+      UNION
+      -- FR-PRD-05: a pilot module the Admin enabled for this clinic, whatever the package.
+      SELECT module_code FROM tenant_module_grants WHERE tenant_id = $1
     )
     SELECT o.module_code FROM offered o JOIN modules m ON m.code = o.module_code
      WHERE NOT m.admin_enabled_only

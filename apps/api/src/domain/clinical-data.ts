@@ -25,6 +25,11 @@ export const PROCEDURES: ProcedureSeed[] = [
   { code: 'ORTHO-CONS', en: 'Orthodontic consultation', ar: 'استشارة تقويم', category: 'ortho', minutes: 30, egp: 400, online: true },
   { code: 'ORTHO-FIX', en: 'Fixed braces (full case)', ar: 'تقويم ثابت (حالة كاملة)', category: 'ortho', minutes: 90, egp: 30000 },
   { code: 'PED-FLUOR', en: 'Fluoride varnish', ar: 'فلورايد للأطفال', category: 'pediatric', minutes: 15, egp: 300, online: true, recall: 6 },
+  { code: 'SEALANT', en: 'Fissure sealant', ar: 'سد الشقوق', category: 'pediatric', minutes: 20, egp: 300 },
+  { code: 'DIET-CNS', en: 'Diet counselling', ar: 'استشارة غذائية للأسنان', category: 'hygiene', minutes: 15, egp: 150 },
+  { code: 'SRP', en: 'Scaling & root planing (quadrant)', ar: 'تنظيف عميق وتسوية الجذور (ربع فك)', category: 'hygiene', minutes: 60, egp: 1200 },
+  { code: 'PERIO-MAINT', en: 'Periodontal maintenance', ar: 'متابعة اللثة الدورية', category: 'hygiene', minutes: 45, egp: 900, recall: 3 },
+  { code: 'CORONECT', en: 'Coronectomy', ar: 'إزالة تاج ضرس العقل', category: 'surgery', minutes: 60, egp: 2500 },
 ];
 
 /** EGP list price → other currencies (starter only; the clinic sets its own price list). */

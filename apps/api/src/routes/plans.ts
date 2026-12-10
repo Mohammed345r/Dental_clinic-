@@ -13,6 +13,7 @@ import { isValidFdi, normaliseSurfaces } from '../domain/odontogram.js';
 import { discountNeedsApproval, optionTotals } from '../domain/plan-rules.js';
 import { visiblePatient } from '../services/patients.js';
 import { writeChart } from './patient-file.js';
+import { assertSurgicalAck } from '../services/predictions.js';
 
 const itemSchema = z.object({
   procedure_id: z.string().uuid(),
@@ -227,6 +228,7 @@ export async function planRoutes(app: FastifyInstance) {
     await visiblePatient(db, ctx, it.patient_id);
     if (it.plan_status !== 'accepted' || it.accepted_option_id !== it.option_id) throw conflict('plan_not_accepted', 'Only items of an accepted option can be completed');
     if (it.status !== 'planned') throw conflict('already_done', 'This item is already done or cancelled');
+    await assertSurgicalAck(db, ctx.tenantId, it.patient_id, itemId, ctx.ent.modules); // FR-SUR-03
     await db.query(`UPDATE plan_items SET status = 'done', completed_at = now(), completed_by = $2 WHERE id = $1`, [itemId, ctx.userId]);
     const charge = await completeProcedure(db, ctx, it.patient_id, {
       procedure_id: it.procedure_id, tooth: it.tooth, surfaces: it.surfaces, amount: Number(it.fee) - Number(it.discount), plan_item_id: itemId,

@@ -1,5 +1,14 @@
 /** Arabic wording for API error codes; the API's own message is the English text. */
 export const ERRORS_AR: Record<string, string> = {
+  surgical_alert_unacknowledged: 'فيه تنبيه خطر جراحة لازم تأكد إنك شفته من تبويب المخاطر الأول',
+  disagree_reason_required: 'اكتب سبب عدم موافقتك',
+  nothing_to_judge: 'مفيش تقدير تحكم عليه، البيانات مش كافية',
+  nothing_to_acknowledge: 'التقدير ده مفيهوش تنبيه',
+  already_acknowledged: 'التنبيه ده اتأكد قبل كده',
+  score_changed: 'التقدير اتحسب من جديد، بص على الجديد',
+  not_cbct: 'قرب العصب بيتقري على أشعة مقطعية بس',
+  already_active: 'النسخة دي شغالة بالفعل',
+  not_a_pilot_module: 'التفعيل لكل عيادة للنماذج التجريبية بس',
   approved_too_high: 'المبلغ الموافق عليه أكبر من المطلوب',
   claim_not_approved: 'سجّل الدفعات على المطالبات اللي اتوافق عليها بس',
   claim_not_clean: 'صلّح المشاكل اللي في المطالبة الأول',

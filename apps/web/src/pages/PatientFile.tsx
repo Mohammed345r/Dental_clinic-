@@ -17,6 +17,7 @@ import { ImagingTab } from './patient/Imaging';
 import { PerioTab } from './patient/Perio';
 import { NotesTab } from './patient/Notes';
 import { ReferralsTab } from './patient/Referrals';
+import { RiskTab } from './patient/Risk';
 import { AppPanel } from './patient/AppPanel';
 
 export interface Patient {
@@ -30,6 +31,7 @@ const TABS = [
   { key: 'notes', module: 'PLT-HIS' },
   { key: 'chart', module: 'CLN-ODO' },
   { key: 'perio', module: 'CLN-PERIO' },
+  { key: 'risk', module: ['PRD-CARIES', 'PRD-PERIO', 'PRD-SURG', 'PRD-SYS'] },
   { key: 'imaging', module: 'IMG-CLOUD' },
   { key: 'plans', module: 'TPL-PLAN' },
   { key: 'billing', module: 'RCM-BILL' },
@@ -38,7 +40,7 @@ const TABS = [
   { key: 'lab', module: 'OPS-LAB' },
   { key: 'rx', module: 'CLN-RX' },
   { key: 'referrals', module: 'CLN-REF' },
-] as const;
+] as { key: string; module: string | string[] }[];
 
 export function age(birth: string | null) {
   if (!birth) return null;
@@ -53,7 +55,7 @@ export function PatientFilePage() {
   const [p, setP] = useState<Patient | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [appOpen, setAppOpen] = useState(false);
-  const tabs = TABS.filter((x) => can(x.module));
+  const tabs = TABS.filter((x) => (Array.isArray(x.module) ? x.module.some(can) : can(x.module)));
   const tab = (tabs.find((x) => x.key === params.get('tab')) ?? tabs[0])?.key;
 
   const loadAlerts = useCallback(() => api<Alert[]>(`/clinic/patients/${id}/alerts`).then(setAlerts).catch(() => {}), [id]);
@@ -114,6 +116,7 @@ export function PatientFilePage() {
       {tab === 'rx' && <RxTab patient={p} onChange={loadAlerts} />}
       {tab === 'notes' && <NotesTab patient={p} />}
       {tab === 'perio' && <PerioTab patient={p} />}
+      {tab === 'risk' && <RiskTab patient={p} />}
       {tab === 'referrals' && <ReferralsTab patient={p} />}
     </>
   );

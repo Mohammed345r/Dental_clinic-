@@ -2,6 +2,7 @@ import { einvoiceRoutes, publicPayRoutes } from './routes/einvoice.js';
 import { insuranceRoutes } from './routes/insurance.js';
 import { intelligenceRoutes, publicSlotRoutes, reportingRoutes } from './routes/intelligence.js';
 import { operationsRoutes } from './routes/operations.js';
+import { adminPredictionRoutes, predictionRoutes } from './routes/predictions.js';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { ZodError } from 'zod';
@@ -63,6 +64,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(authRoutes, { prefix: '/v1/auth' });
   await app.register(publicRoutes, { prefix: '/v1/public' });
   await app.register(adminRoutes, { prefix: '/v1/admin' });
+  await app.register(adminPredictionRoutes, { prefix: '/v1/admin' });
   await app.register(clinicRoutes, { prefix: '/v1/clinic' });
   await app.register(patientRoutes, { prefix: '/v1/clinic/patients' });
   await app.register(patientFileRoutes, { prefix: '/v1/clinic/patients' });
@@ -79,6 +81,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(imageRoutes, { prefix: '/v1/clinic' });
   await app.register(findingRoutes, { prefix: '/v1/clinic' });
   await app.register(perioRoutes, { prefix: '/v1/clinic' });
+  await app.register(predictionRoutes, { prefix: '/v1/clinic' });
   await app.register(scribeRoutes, { prefix: '/v1/clinic' });
   await app.register(referralRoutes, { prefix: '/v1/clinic' });
   await app.register(publicLetterRoutes, { prefix: '/v1/public' });

@@ -766,3 +766,26 @@ a.banner { text-decoration: none; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: -1px; }
 .flags { display: flex; flex-wrap: wrap; gap: 4px; }
 .ap-flag.ns { background: var(--danger); }
+
+/* ── Prediction models (phase 5b) */
+.risk-card.risk-alert { border: 1px solid var(--danger); }
+.risk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-2); }
+.risk-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--surface-200); }
+.risk-tiles b { font-size: 22px; line-height: 1.2; }
+.risk-tiles b small { font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+.factors { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-1) var(--space-4); }
+.factor { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; padding: var(--space-1) 0; border-bottom: 1px dashed var(--line); }
+.factor .arrow { font-size: 10px; width: 14px; text-align: center; }
+.factor .arrow.up { color: var(--danger); }
+.factor .arrow.down { color: var(--success); }
+.loss-map { display: flex; flex-direction: column; gap: var(--space-1); overflow-x: auto; }
+.loss-row { display: grid; grid-template-columns: repeat(16, minmax(30px, 1fr)); gap: 3px; }
+.loss { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border-radius: 8px; font-size: 11px; background: var(--surface-200); color: var(--ink-muted); }
+.loss b { font-weight: 600; }
+.loss small { font-size: 10px; }
+.loss.ok { background: var(--success-tint); color: var(--success); }
+.loss.lo { background: var(--brand-tint); color: var(--brand-strong); }
+.loss.md { background: var(--warning-tint); color: var(--warning); }
+.loss.hi { background: var(--danger-tint); color: var(--danger); }
+.loss.none { opacity: .45; }
+.eyebrow { font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink-muted); }

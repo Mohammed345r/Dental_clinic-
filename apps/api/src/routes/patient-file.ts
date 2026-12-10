@@ -28,12 +28,20 @@ export async function patientAlerts(db: Db, patientId: string) {
   return rows.map((r) => ({ ...r, alert: r.kind === 'allergy' ? 'allergy' : ALERT_TERMS[r.term] ?? 'reported' }));
 }
 
+/** What the surgical risk model needs about a medicine (FR-SUR-02): since when, how it is given and why. */
+const medData = z.object({
+  since: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  route: z.enum(['oral', 'iv', 'sc']).optional(),
+  indication: z.enum(['osteoporosis', 'cancer']).optional(),
+}).strict();
+
 const itemBody = z.object({
   kind: z.enum(['condition', 'allergy', 'medication', 'lab', 'radiology', 'surgery', 'report', 'vaccination', 'note']),
   term: z.string().min(2).max(60).regex(/^[a-z0-9_]+$/),
   label: z.string().min(1).max(200),
   detail: z.string().max(2000).optional(),
   severity: z.enum(['low', 'moderate', 'high']).optional(),
+  data: medData.optional(),
 });
 
 /** The chart as it was at `at` (FR-ODO-04): entries recorded by then and not yet replaced. */
@@ -100,9 +108,9 @@ export async function patientFileRoutes(app: FastifyInstance) {
     const b = itemBody.parse(req.body);
     // Clinic entries are verified by whoever records them; patient-app entries arrive unverified (FR-MED-05).
     const row = (await db.query(
-      `INSERT INTO medical_items (tenant_id, patient_id, kind, term, label, detail, severity, source, verified_by, recorded_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'clinic',$8,$8) RETURNING *`,
-      [ctx.tenantId, id, b.kind, b.term, b.label, b.detail ?? null, b.severity ?? null, ctx.userId])).rows[0];
+      `INSERT INTO medical_items (tenant_id, patient_id, kind, term, label, detail, severity, source, verified_by, recorded_by, data)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'clinic',$8,$8,$9) RETURNING *`,
+      [ctx.tenantId, id, b.kind, b.term, b.label, b.detail ?? null, b.severity ?? null, ctx.userId, JSON.stringify(b.data ?? {})])).rows[0];
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'medical.add', entity: 'patient', entityId: id, after: row });
     reply.status(201);
     return row;
@@ -114,6 +122,16 @@ export async function patientFileRoutes(app: FastifyInstance) {
     const r = await db.query('UPDATE medical_items SET verified_by = $3, verified_at = now() WHERE id = $2 AND patient_id = $1 AND verified_by IS NULL RETURNING *', [id, itemId, ctx.userId]);
     if (!r.rowCount) throw notFound('Entry not found or already verified');
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'medical.verify', entity: 'medical_item', entityId: itemId });
+    return r.rows[0];
+  }));
+
+  app.patch('/:id/medical/:itemId', clinic({ module: 'PLT-HIS' }, async (db, ctx, req) => {
+    const { id, itemId } = req.params as { id: string; itemId: string };
+    await visiblePatient(db, ctx, id);
+    const b = z.object({ data: medData }).parse(req.body);
+    const r = await db.query(`UPDATE medical_items SET data = data || $3::jsonb WHERE id = $2 AND patient_id = $1 AND is_active RETURNING *`, [id, itemId, JSON.stringify(b.data)]);
+    if (!r.rowCount) throw notFound('Entry not found');
+    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'medical.update', entity: 'medical_item', entityId: itemId, after: b.data });
     return r.rows[0];
   }));
 

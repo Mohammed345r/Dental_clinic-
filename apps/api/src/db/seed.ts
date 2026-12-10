@@ -7,6 +7,7 @@ import type { Db } from './pool.js';
 import { pool } from './pool.js';
 import { withPlatform } from './tx.js';
 import { MODULES, ROLE_TEMPLATES } from '../domain/catalog-data.js';
+import { MODELS as PRED_MODELS } from '../domain/predictions.js';
 import { hashPassword } from '../lib/password.js';
 import { DRUGS } from '../domain/clinical-data.js';
 
@@ -60,6 +61,17 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
   for (const m of MODULES) for (const r of m.requires ?? []) {
     await db.query('INSERT INTO module_dependencies VALUES ($1, $2) ON CONFLICT DO NOTHING', [m.code, r]);
   }
+  // FR-PRD-06: the model versions the code knows; the newest is live until the Admin picks another.
+  for (const m of PRED_MODELS) {
+    for (const v of m.versions) {
+      await db.query(
+        `INSERT INTO prediction_model_versions (model, version, notes_en, notes_ar) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (model, version) DO UPDATE SET notes_en = $3, notes_ar = $4`, [m.code, v.version, v.notes_en, v.notes_ar]);
+    }
+    await db.query(
+      `UPDATE prediction_model_versions SET is_active = true, activated_at = now() WHERE model = $1 AND version = $2
+         AND NOT EXISTS (SELECT 1 FROM prediction_model_versions WHERE model = $1 AND is_active)`, [m.code, m.versions.at(-1)!.version]);
+  }
   for (const [i, t] of ROLE_TEMPLATES.entries()) {
     const fresh = (await db.query(
       `INSERT INTO role_templates (key, name_ar, name_en, is_owner, sort_order) VALUES ($1,$2,$3,$4,$5)
@@ -104,6 +116,7 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
     { code: 'ADDON-COST', en: 'True cost per procedure', ar: 'التكلفة الحقيقية لكل إجراء', module_code: 'OPS-COST', p: price(300, 50, 50, 14) },
     { code: 'ADDON-FCST', en: 'Revenue & cash forecast', ar: 'توقع الإيراد والسيولة', module_code: 'BI-FCST', p: price(400, 70, 70, 18) },
     { code: 'ADDON-NOSHOW', en: 'No-show prediction & smart fill', ar: 'توقع الغياب وملء المواعيد', module_code: 'BI-NOSHOW', p: price(300, 50, 50, 14) },
+    { code: 'ADDON-SURG', en: 'Surgical risk alerts', ar: 'تنبيهات خطر الجراحة', module_code: 'PRD-SURG', p: price(300, 50, 50, 14) },
     { code: 'ADDON-GROUP', en: 'Branch roll-up & BI export', ar: 'تجميع الفروع وتصدير البيانات', module_code: 'BI-GROUP', p: price(800, 130, 130, 36) },
   ];
   for (const a of addons) {

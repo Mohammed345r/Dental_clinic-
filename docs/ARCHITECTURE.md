@@ -92,7 +92,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | **Done:** cloud imaging and viewer (§15), AI X-ray reading and image quality (§16), perio by voice, scribe and referral letters (§17), device bridge, scans and case package, offline mode (§18). CBCT segmentation (6.4) waits for a vendor model |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
-| 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | 5a done (§23); 5b prediction models next |
+| 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | Done (§23–§24); PRD-ORTHO, PRD-IMPLANT and PRD-ENDO need imaging models and are not built |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
 ## 10. Business decisions
@@ -427,3 +427,49 @@ Migration `018_intelligence.sql`; pure rules in `domain/intelligence.ts`, querie
 **Group and reporting (BI-GROUP).** Branch comparison with ranks and a CSV export, plus dataset downloads (charges, receipts, appointments, plans, patients — without names or phones). Owners can create API keys (`hk_…`, shown once, stored as SHA-256) for the read-only reporting API at `/v1/reporting` (branches, KPIs, datasets).
 
 **Packaging.** Pro has KPIs, huddle and missed treatment. Forecast, no-show and group are add-ons (ADDON-FCST, ADDON-NOSHOW, ADDON-GROUP), all included in the Group package.
+
+## 24. Phase 5b: clinical prediction models (PRD-CARIES, PRD-PERIO, PRD-SURG, pilot PRD-SYS; FRD §9)
+
+Migration `019_predictions.sql`. The rules are pure functions in `domain/predictions.ts`; the inputs are gathered in `services/predictions.ts`; the routes are in `routes/predictions.ts`.
+
+**Common rules (FR-PRD-01..06).**
+- Each score stores its level, value, factors (code, direction, weight, value), model version and the time it was computed.
+- Scores are recomputed whenever the risk tab is opened, the patient's habits change, or an extraction is about to be completed. A new score is written only if its inputs hash changed (inputs plus the live version); the old score is kept as history.
+- If key inputs are missing, the status is `insufficient`, with no level, and the missing inputs are listed. Optional inputs that are missing are listed alongside a score.
+- A dentist can agree or disagree with a score, and must give a reason to disagree. There is one answer per dentist per score, stored in `prediction_feedback`.
+- Pilot models carry a visible label. The Admin turns them on per clinic (`tenant_module_grants`); that switch alone is enough, whatever the package.
+- Versions are listed in code and in `prediction_model_versions`, with one live version per model. The Admin can make any version live; choosing an older one is the rollback, and scores are recomputed on their next read.
+- The admin page shows scores, clinics, dentist agreement and accuracy. Accuracy for caries: whether new caries appeared within a year of the score. For perio: whether more 4 mm+ pockets appeared at the next exam, at least 90 days later.
+
+**Caries risk (`car-1.1`; `car-1.0` kept for rollback).** A points model in the style of CAMBRA.
+- Inputs: active lesions (from the chart and accepted X-ray findings), restorations in the last 3 years, sugar, plaque from the last perio exam, dry mouth (from conditions or drying medicines), diabetes, age and fluoride.
+- Key inputs: a charted mouth, diet and fluoride.
+- Output: low, moderate, high or extreme; a recall interval (12, 6, 3 or 3 months); and a prevention package (fluoride varnish, sealants under 18, diet counselling). The package is added to a draft plan in one click.
+
+**Perio progression (`per-1.0`).**
+- Stage (2018) comes from the largest attachment loss (pocket depth plus recession, less 1 mm) and from X-ray bone loss, raised by complexity: 6 mm+ pockets or furcation give stage III; five or more lost teeth or a collapsing bite give stage IV.
+- Extent is localized or generalized, with 30% of teeth as the cut-off.
+- Grade comes from direct evidence (an earlier exam at least 6 months before), otherwise from % bone loss divided by age, otherwise B. Smoking 10+ a day raises it to C. Diabetes raises it to at least B.
+- Outputs:
+  - a 12-month progression probability (logistic);
+  - a 10-year tooth-loss probability per tooth, from pocket depth, mobility, furcation, bone loss, smoking, diabetes and whether the tooth is a molar;
+  - a maintenance interval;
+  - a specialist referral flag for stage III/IV or grade C;
+  - a scaling and root planing plus maintenance plan.
+
+**Surgical risk (`srg-1.0`).** One score for each planned extraction or coronectomy on a live plan.
+- MRONJ: based on the antiresorptive, its indication (osteoporosis or cancer) and years of use (AAOMS 2022, rounded). It is raised by age over 65, the lower jaw, steroids, diabetes and smoking. Duration and, for zoledronate, pamidronate and denosumab, the indication are key inputs. They are recorded on the medication entry (`medical_items.data`: since, route, indication).
+- Nerve proximity: assessed for 38 and 48 on a CBCT. AI proposes no contact, within 2 mm, or contact (`nerveProximity` in the AI layer; Claude in production, a fixed reading in the fake). The dentist confirms or changes it.
+- A high score, or a patient on an antiresorptive with missing data, requires the dentist to acknowledge the alert before the item can be completed. Completing it otherwise fails with `surgical_alert_unacknowledged`. The acknowledgement and its note are audited, and the score must be acknowledged again if its inputs change.
+
+**Pilot: undiagnosed diabetes (`sys-0.1`).**
+- Inputs: age, BMI, mobile teeth, recession sites and bleeding.
+- It suggests an HbA1c test for moderate or high results, and stands down if diabetes is already recorded.
+
+**Habits.** `patient_risk_factors` holds what the record does not: sugar, fluoride, smoking (and cigarettes per day), height and weight.
+
+**Packaging.**
+- Pro includes caries and perio.
+- Surgical alerts are an add-on (ADDON-SURG) and are included in Group.
+- PRD-SYS, PRD-IMPLANT and PRD-ENDO are pilots enabled by the Admin.
+- The risk tab appears for any user with at least one prediction module.

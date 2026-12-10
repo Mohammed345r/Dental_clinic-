@@ -6,7 +6,10 @@ import { fmtDate, type Key } from '../../i18n';
 import { Icon } from '../../icons';
 import type { Patient } from '../PatientFile';
 
-interface Item { id: string; kind: string; term: string; label: string; detail: string | null; severity: string | null; source: string; verified: boolean; verified_by_name: string | null; recorded_at: string; data?: { value?: string; unit?: string; dental_alert?: string; via_ai?: boolean; file?: string } }
+interface Item { id: string; kind: string; term: string; label: string; detail: string | null; severity: string | null; source: string; verified: boolean; verified_by_name: string | null; recorded_at: string; data?: { value?: string; unit?: string; dental_alert?: string; via_ai?: boolean; file?: string; since?: string; route?: string; indication?: string } }
+
+/** Bone medicines whose duration and reason the surgical risk model needs (FR-SUR-02). */
+const ANTIRESORPTIVES = ['alendronate', 'risedronate', 'ibandronate', 'zoledronate', 'pamidronate', 'denosumab'];
 
 const KINDS = ['allergy', 'condition', 'medication', 'surgery', 'lab', 'radiology', 'report', 'vaccination', 'note'] as const;
 
@@ -17,11 +20,14 @@ const TERMS: Record<string, [string, string, string][]> = {
   condition: [['diabetes', 'سكر', 'Diabetes'], ['heart_disease', 'أمراض قلب', 'Heart disease'], ['pacemaker', 'منظم ضربات', 'Pacemaker'],
     ['pregnancy', 'حمل', 'Pregnancy'], ['breastfeeding', 'رضاعة', 'Breastfeeding'], ['bleeding_disorder', 'سيولة/نزيف', 'Bleeding disorder'],
     ['asthma', 'ربو', 'Asthma'], ['kidney_disease', 'أمراض كلى', 'Kidney disease'], ['liver_disease', 'أمراض كبد', 'Liver disease'],
-    ['peptic_ulcer', 'قرحة', 'Peptic ulcer'], ['hypertension', 'ضغط', 'Hypertension']],
+    ['peptic_ulcer', 'قرحة', 'Peptic ulcer'], ['hypertension', 'ضغط', 'Hypertension'], ['dry_mouth', 'جفاف الفم', 'Dry mouth'],
+    ['head_neck_radiation', 'إشعاع على الرأس والرقبة', 'Head and neck radiation']],
   medication: [['warfarin', 'وارفارين', 'Warfarin'], ['apixaban', 'أبيكسابان', 'Apixaban'], ['rivaroxaban', 'ريفاروكسابان', 'Rivaroxaban'],
     ['clopidogrel', 'كلوبيدوجريل', 'Clopidogrel'], ['alendronate', 'أليندرونات', 'Alendronate'], ['zoledronate', 'زوليدرونات', 'Zoledronate'],
     ['methotrexate', 'ميثوتريكسات', 'Methotrexate'], ['ssri', 'مضاد اكتئاب SSRI', 'SSRI antidepressant'], ['ace_inhibitor', 'دوا ضغط ACE', 'ACE inhibitor'],
-    ['statin', 'دوا كوليسترول', 'Statin']],
+    ['statin', 'دوا كوليسترول', 'Statin'], ['risedronate', 'ريزدرونات', 'Risedronate'], ['ibandronate', 'إيباندرونات', 'Ibandronate'],
+    ['denosumab', 'دينوسوماب', 'Denosumab'], ['corticosteroid', 'كورتيزون', 'Corticosteroid'], ['antihistamine', 'مضاد حساسية', 'Antihistamine'],
+    ['tricyclic', 'مضاد اكتئاب ثلاثي', 'Tricyclic antidepressant']],
 };
 
 export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: () => void }) {
@@ -50,6 +56,7 @@ export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: 
                     <div className="grow">
                       <b>{i.label}</b>{i.data?.value && <span className="num"> · <bdi>{i.data.value} {i.data.unit ?? ''}</bdi></span>} {i.source === 'patient' && <span className="chip chip-sky">{t('pa_reported')}{i.data?.via_ai ? ' · AI' : ''}</span>} {i.severity && <span className={`chip ${i.severity === 'high' ? 'chip-danger' : i.severity === 'moderate' ? 'chip-warning' : ''}`}>{t(`sev_${i.severity}` as Key)}</span>}
                       {i.data?.dental_alert && <div className="caption warning-t">{i.data.dental_alert}</div>}
+                      {i.kind === 'medication' && ANTIRESORPTIVES.includes(i.term) && <MedData item={i} patient={patient} onSaved={load} />}
                       <div className="caption muted">{fmtDate(i.recorded_at, locale)}{i.verified_by_name ? ` · ${i.verified_by_name}` : ''}{i.detail ? ` · ${i.detail}` : ''}</div>
                     </div>
                     {!i.verified && <span className="chip chip-warning">{t('unverified')}</span>}
@@ -67,9 +74,62 @@ export function MedicalTab({ patient, onChange }: { patient: Patient; onChange: 
   );
 }
 
+function MedData({ item, patient, onSaved }: { item: Item; patient: Patient; onSaved: () => void }) {
+  const { t, fail, toast, readOnly } = useApp();
+  const d = item.data ?? {};
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState({ since: d.since ?? '', route: d.route ?? '', indication: d.indication ?? '' });
+  const missing = !d.since || !d.indication;
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api(`/clinic/patients/${patient.id}/medical/${item.id}`, { method: 'PATCH', body: { data: { since: f.since || undefined, route: f.route || undefined, indication: f.indication || undefined } } });
+      toast(t('saved')); setEdit(false); onSaved();
+    } catch (err) { fail(err); }
+  }
+  if (edit) return <MedFields f={f} setF={setF} onSubmit={save} onCancel={() => setEdit(false)} />;
+  return (
+    <div className="row caption" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
+      {d.since && <span className="chip">{t('med_since')} <bdi className="num">{d.since}</bdi></span>}
+      {d.route && <span className="chip">{t(`route_${d.route}` as Key)}</span>}
+      {d.indication && <span className="chip">{t(`ind_${d.indication}` as Key)}</span>}
+      {missing && <span className="warning-t">{t('med_detailsMissing')}</span>}
+      {!readOnly && <button type="button" className="btn btn-sm btn-outline" onClick={() => setEdit(true)}>{t('med_details')}</button>}
+    </div>
+  );
+}
+
+type MedF = { since: string; route: string; indication: string };
+function MedFields({ f, setF, onSubmit, onCancel }: { f: MedF; setF: (f: MedF) => void; onSubmit?: (e: FormEvent) => void; onCancel?: () => void }) {
+  const { t } = useApp();
+  const body = (
+    <>
+      <label className="lbl">{t('med_since')}<input className="input" type="month" value={f.since} onChange={(e) => setF({ ...f, since: e.target.value })} /></label>
+      <label className="lbl">{t('med_route')}
+        <select className="input" value={f.route} onChange={(e) => setF({ ...f, route: e.target.value })}>
+          <option value="">—</option>{['oral', 'iv', 'sc'].map((r) => <option key={r} value={r}>{t(`route_${r}` as Key)}</option>)}
+        </select></label>
+      <label className="lbl">{t('med_indication')}
+        <select className="input" value={f.indication} onChange={(e) => setF({ ...f, indication: e.target.value })}>
+          <option value="">—</option>{['osteoporosis', 'cancer'].map((r) => <option key={r} value={r}>{t(`ind_${r}` as Key)}</option>)}
+        </select></label>
+    </>
+  );
+  if (!onSubmit) return body;
+  return (
+    <form className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }} onSubmit={onSubmit}>
+      {body}
+      <button className="btn btn-sm btn-ink">{t('save')}</button>
+      <button type="button" className="btn btn-sm btn-outline" onClick={onCancel}>{t('cancel')}</button>
+    </form>
+  );
+}
+
 function AddItem({ patient, onSaved }: { patient: Patient; onSaved: () => void }) {
   const { t, locale, fail, toast } = useApp();
   const [f, setF] = useState({ kind: 'allergy', term: 'penicillin', label: '', severity: '', detail: '' });
+  const [md, setMd] = useState<MedF>({ since: '', route: '', indication: '' });
+  const bone = f.kind === 'medication' && ANTIRESORPTIVES.includes(f.term);
   const known = TERMS[f.kind] ?? [];
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -80,8 +140,9 @@ function AddItem({ patient, onSaved }: { patient: Patient; onSaved: () => void }
     try {
       await api(`/clinic/patients/${patient.id}/medical`, { method: 'POST', body: {
         kind: f.kind, term, label, severity: f.severity || undefined, detail: f.detail || undefined,
+        data: bone ? { since: md.since || undefined, route: md.route || undefined, indication: md.indication || undefined } : undefined,
       } });
-      toast(t('saved')); setF({ ...f, label: '', detail: '' }); onSaved();
+      toast(t('saved')); setF({ ...f, label: '', detail: '' }); setMd({ since: '', route: '', indication: '' }); onSaved();
     } catch (err) { fail(err); }
   }
   return (
@@ -102,6 +163,7 @@ function AddItem({ patient, onSaved }: { patient: Patient; onSaved: () => void }
         {(known.length === 0 || f.term === 'other') && (
           <label className="lbl">{t('label')}<input className="input" required value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>
         )}
+        {bone && <MedFields f={md} setF={setMd} />}
         <label className="lbl">{t('severity')} <span className="caption muted">{t('optional')}</span>
           <select className="input" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>
             <option value="">—</option>

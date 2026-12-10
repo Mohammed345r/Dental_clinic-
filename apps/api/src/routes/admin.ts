@@ -291,6 +291,8 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/tenants/:id/pilot-modules', platform({ role: 'admin' }, async (db, ctx, req) => {
     const { id } = req.params as { id: string };
     const b = reasonBody.extend({ module_code: z.string(), enabled: z.boolean() }).parse(req.body);
+    const m = (await db.query('SELECT admin_enabled_only FROM modules WHERE code = $1', [b.module_code])).rows[0];
+    if (!m?.admin_enabled_only) throw badRequest('not_a_pilot_module', 'Only pilot modules are enabled per clinic');
     if (b.enabled) await db.query('INSERT INTO tenant_module_grants VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, b.module_code]);
     else await db.query('DELETE FROM tenant_module_grants WHERE tenant_id = $1 AND module_code = $2', [id, b.module_code]);
     await audit(db, { tenantId: id, actorKind: 'platform', actorId: ctx.userId, action: 'tenant.pilot_module', entity: 'module', entityId: b.module_code, after: { enabled: b.enabled }, reason: b.reason });

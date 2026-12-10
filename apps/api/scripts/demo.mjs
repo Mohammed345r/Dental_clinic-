@@ -26,7 +26,7 @@ const O = (m, p, b) => call(token, m, p, b, br);
 await O('PUT', `/clinic/branches/${br}`, { name: me.branch.name, chairs: 4, city: 'القاهرة', address: '١٢ شارع عباس العقاد، مدينة نصر', phone: '+20 2 2401 5566' });
 
 // Phase 5: forecast, no-show prediction and branch roll-up bought as add-ons, before any visit is booked so each booking is scored.
-for (const code of ['ADDON-FCST', 'ADDON-NOSHOW', 'ADDON-GROUP']) await O('POST', '/clinic/subscription/addons', { addon_code: code });
+for (const code of ['ADDON-FCST', 'ADDON-NOSHOW', 'ADDON-GROUP', 'ADDON-SURG']) await O('POST', '/clinic/subscription/addons', { addon_code: code });
 
 const hours = (from, to) => ({ [br]: [0, 1, 2, 3, 4, 6].map((day) => ({ day, from, to })) });
 await O('PUT', `/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-11223', specialty: 'علاج جذور', working_hours: hours('10:00', '18:00') });
@@ -227,5 +227,20 @@ await O('POST', `/clinic/plans/${impl.id}/present`, {}).catch(() => null);
 const fill = await O('POST', `/clinic/patients/${pts[6].id}/plans`, { title: 'حشوات قبل التقويم', dentist_id: hala, options: [{ label: 'حشو تجميلي', items: [{ procedure_id: P('FIL-COMP'), tooth: '14', surfaces: ['O'] }, { procedure_id: P('FIL-COMP'), tooth: '25', surfaces: ['M', 'O'] }] }] });
 await O('POST', `/clinic/plans/${fill.id}/accept`, { option_id: fill.options[0].id, signer_name: 'ولي الأمر', signature: SIGN });
 await O('POST', `/clinic/missed/${pts[5].id}/outreach`, { channel: 'call', outcome: 'will_book', note: 'هيكلمنا بعد المرتب' });
+
+// Prediction models (FRD §9): habits for the caries and perio scores; an antiresorptive, a CBCT and planned extractions for the surgical check.
+await O('PUT', `/clinic/patients/${mona}/risk-factors`, { sugar: 'high', fluoride: 'toothpaste', smoking: 'never', height_cm: 162, weight_kg: 78 });
+await O('PUT', `/clinic/patients/${pts[5].id}/risk-factors`, { sugar: 'moderate', fluoride: 'toothpaste', smoking: 'current', cigarettes_per_day: 15 });
+await O('POST', `/clinic/patients/${pts[5].id}/medical`, { kind: 'medication', term: 'zoledronate', label: 'زوليدرونات ٤ مجم وريد شهريًا', detail: 'علاج أورام', data: { since: '2024-03', route: 'iv', indication: 'cancer' } });
+await O('POST', `/clinic/patients/${pts[5].id}/plans`, { title: 'خلع ضرس العقل 48', dentist_id: karim, options: [{ label: 'خلع جراحي', items: [{ procedure_id: P('EXT-SURG'), tooth: '48' }] }] });
+{
+  const r = await fetch(`${B}/clinic/patients/${pts[5].id}/images?name=cbct-48.png&kind=cbct&teeth=48`, { method: 'POST', body: await syntheticPanoramic(), headers: { authorization: `Bearer ${token}`, 'x-branch-id': br, 'content-type': 'application/octet-stream' } });
+  if (!r.ok) throw new Error(`cbct upload ${r.status} ${await r.text()}`);
+  const cbct = await r.json();
+  await O('POST', `/clinic/images/${cbct.id}/nerve`, { tooth: '48' });
+}
+await O('POST', `/clinic/patients/${pts[1].id}/medical`, { kind: 'medication', term: 'alendronate', label: 'أليندرونات ٧٠ مجم أسبوعيًا', data: { since: '2019-05', route: 'oral', indication: 'osteoporosis' } });
+await O('POST', `/clinic/patients/${pts[1].id}/plans`, { title: 'خلع 38', dentist_id: karim, options: [{ label: 'خلع جراحي', items: [{ procedure_id: P('EXT-SURG'), tooth: '38' }] }] });
+await O('PUT', `/clinic/patients/${pts[1].id}/risk-factors`, { sugar: 'low', fluoride: 'toothpaste', smoking: 'former' });
 
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));
