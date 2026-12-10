@@ -76,6 +76,7 @@ export const adminCopy = {
   lim_ai_designs: { ar: 'تصميمات ذكية', en: 'AI designs' },
   lim_smile_simulations: { ar: 'محاكاة ابتسامة', en: 'Smile simulations' },
   lim_messages: { ar: 'رسائل/شهر', en: 'Messages / month' },
+  lim_supplies_credit: { ar: 'رصيد مستلزمات/شهر', en: 'Supplies credit / month' },
   lim_active_cases_month: { ar: 'حالات/شهر', en: 'Cases / month' },
   lim_connected_clinics: { ar: 'عيادات مرتبطة', en: 'Connected clinics' },
   cy_monthly: { ar: 'شهري', en: 'Monthly' },

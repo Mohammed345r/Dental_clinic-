@@ -93,7 +93,7 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | **Done** (§19). Native store builds and push notifications wait for the app-store accounts |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | Done (§20–§22) |
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | Done (§23–§24); PRD-ORTHO, PRD-IMPLANT and PRD-ENDO need imaging models and are not built |
-| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. **6b done** (§26): omnichannel inbox, ambient coaching. 6c (marketplace, open API) in progress |
+| 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | **6a done** (§25): digital lab workspace, partner portal, design approval, checklists, case conversation. LAB-AIDESIGN waits for a vendor 3D model. **6b done** (§26): omnichannel inbox, ambient coaching. **6c-1 done** (§27): supplies marketplace. 6c-2 (open API, app marketplace) in progress |
 
 ## 10. Business decisions
 
@@ -532,3 +532,26 @@ Migration `020_lab_workspace.sql`. Rules: `domain/lab.ts`. Case logic: `services
 - Reviews are private to the dentist. The owner sees each person; branch trends show only branches with at least two dentists and no names.
 - Accepted against declined visits (plan outcome within 30 days) show which themes differ.
 - The owner can backfill reviews for earlier signed visits.
+
+## 27. Phase 6c-1: supplies marketplace and delivery (OPS-MKT, GTM-SUPPLY; FRD §12.4, §14.4)
+**Catalog (FR-MKT-01).** Platform tables, not per clinic: `supply_vendors` (HOLOOL or an approved distributor, one currency each, delivery days and fee, minimum order) and `supply_products` (per supplier: SKU, category, stock unit, units per pack, pack price). The Admin edits both in the console. A clinic sees active suppliers in its subscription currency. The seed holds HOLOOL in every currency and two Egyptian distributors, with the starter stock SKUs.
+
+**Orders.**
+- `purchase_orders` (one supplier and one delivery place per order: a branch, or the central warehouse for the owner), `purchase_order_lines` (pack price fixed on the line), `purchase_order_events`.
+- Status: draft → approved → confirmed → shipped → delivered → received; cancelled before shipping.
+- A clinic builds a cart per supplier in the catalog and turns it into a draft. Draft lines can be edited and keep their ids.
+- Approval is one tap (FR-MKT-02). It fixes the money: delivery (free with the GTM-SUPPLY bundle), the bundle's supplies credit, and the total counted against the month's budget. Below the supplier minimum it is refused. Over the budget only the owner can approve.
+
+**Low stock and auto-reorder (FR-MKT-02, FR-MKT-04).**
+- A stock item can be tied to a catalog product, with auto-reorder and a pack quantity.
+- The worker (every minute) and "check now" open a draft per branch and supplier for linked items at or under their reorder level that are not already on an open order. The quantity is the set pack count, else enough packs to reach twice the reorder level.
+- Auto-reorder items go on their own order, which is approved at once while the owner's monthly budget allows. Otherwise it waits as a draft marked over budget.
+
+**Delivery and receipt (FR-MKT-03, FR-SUP-02).**
+- HOLOOL logistics sees every clinic's approved orders in the Admin console and moves them to confirmed, shipped (carrier, tracking, expected date) and delivered.
+- The clinic receives the order (any time after approval), with less than ordered, batch and expiry if needed. Receipt adds the stock to the order's place at pack price ÷ pack size, as an inventory receive referencing the order.
+- A product received for the first time becomes a stock item tied to it.
+
+**Bundle (FR-SUP-01).** The `supplies_credit` package limit is a monthly credit. The `EXTRA-SUPPLY-1000` add-on raises it; the ADDON-SUPPLY add-on (module GTM-SUPPLY) makes delivery free. The Group package includes 2,000 a month. Credit is used on approval, oldest orders first.
+
+**Fixed on the way.** The offline prefetch of today's patient files asked for every section, including billing a dentist isn't granted. It now asks only for the sections the role opens.

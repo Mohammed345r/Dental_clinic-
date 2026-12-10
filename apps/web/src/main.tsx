@@ -19,6 +19,7 @@ import { PatientFilePage } from './pages/PatientFile';
 import { SettingsPage } from './pages/Settings';
 import { MessagesPage } from './pages/Messages';
 import { InventoryPage } from './pages/Inventory';
+import { SuppliesPage } from './pages/Supplies';
 import { InsurancePage } from './pages/Insurance';
 import { LabRoute } from './pages/LabWorkspace';
 import { PartnerCasesPage, PartnerClinicsPage, PartnerJoinPage, pendingInvite } from './pages/Partner';
@@ -92,6 +93,7 @@ function Routed() {
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/coaching" element={<CoachingPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/supplies" element={<SuppliesPage />} />
         <Route path="/insurance" element={<InsurancePage />} />
         <Route path="/lab" element={<LabRoute />} />
         <Route path="/finance" element={<FinancePage />} />

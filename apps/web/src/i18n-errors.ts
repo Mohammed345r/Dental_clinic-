@@ -111,6 +111,18 @@ export const ERRORS_AR: Record<string, string> = {
   roles_required: 'اختار مين يوصله الملخص',
   already_waiting: 'المريض ده موجود في قائمة الانتظار',
   deposit_amount_required: 'حدد قيمة العربون',
+  // Supplies marketplace (OPS-MKT)
+  mixed_vendors: 'كل طلب لمورد واحد بس',
+  below_minimum: 'الطلب أقل من الحد الأدنى للمورد',
+  over_budget: 'الطلب فوق ميزانية الشهر، صاحب العيادة بس يقدر يوافق',
+  not_draft: 'المسودة بس اللي تتعدّل أو يتوافق عليها',
+  empty_order: 'ضيف صنف واحد على الأقل',
+  vendor_inactive: 'المورد ده مش بياخد طلبات دلوقتي',
+  not_cancellable: 'الطلب خرج خلاص ومينفعش يتلغي',
+  not_receivable: 'الطلب ده مينفعش يتستلم دلوقتي',
+  product_required: 'اختار المنتج اللي هيتطلب',
+  invalid_product: 'المنتج ده مش متاح',
+  bad_transition: 'الحالة دي مينفعش تيجي بعد الحالية',
 };
 
 /** The message to show for a failed request, in the user's language. */

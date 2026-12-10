@@ -10,6 +10,7 @@ import { MODULES, ROLE_TEMPLATES } from '../domain/catalog-data.js';
 import { MODELS as PRED_MODELS } from '../domain/predictions.js';
 import { hashPassword } from '../lib/password.js';
 import { DRUGS } from '../domain/clinical-data.js';
+import { FX, PRODUCTS, VENDOR_FACTOR, VENDORS } from '../domain/supplies-data.js';
 
 const core = (aud: 'clinic' | 'partner') => MODULES.filter((m) => (m.audience ?? 'clinic') === aud && m.kind === 'core').map((m) => m.code);
 
@@ -32,13 +33,13 @@ export const SAMPLE_PACKAGES = [
     segment: 'Growing clinic', trial: 14, prices: price(3500, 550, 550, 150),
     limits: { branches: 3, staff_users: 30, chairs: 12, active_patients: 15000, storage_gb: 250, ai_scribe_minutes: 1500, ai_designs: 50, smile_simulations: 200, messages: 5000 },
     modules: [...core('clinic'), 'CLN-PERIO', 'CLN-SPEC', 'CLN-SCRIBE', 'CLN-REF', 'IMG-BRIDGE', 'IMG-SCAN', 'IMG-QC', 'TPL-PVIEW', 'TPL-SMILE', 'TPL-EDU', 'TPL-PAY',
-      'PRD-CARIES', 'PRD-PERIO', 'BI-KPI', 'BI-HUDDLE', 'BI-MISSED', 'RCM-ELIG', 'RCM-SCRUB', 'LOY-INBOX', 'LOY-COACH', 'LOY-WALLET', 'LOY-FAMILY', 'LOY-REFER', 'LAB-WS', 'LAB-FLOW', 'LAB-COMMS', 'LAB-PARTNER'],
+      'PRD-CARIES', 'PRD-PERIO', 'BI-KPI', 'BI-HUDDLE', 'BI-MISSED', 'RCM-ELIG', 'RCM-SCRUB', 'LOY-INBOX', 'LOY-COACH', 'LOY-WALLET', 'LOY-FAMILY', 'LOY-REFER', 'LAB-WS', 'LAB-FLOW', 'LAB-COMMS', 'LAB-PARTNER', 'OPS-MKT'],
   },
   {
     slug: 'group', audience: 'clinic' as const, recommended: false, order: 3,
     name_en: 'Group', name_ar: 'المجموعات', tagline_en: 'For dental groups with many branches', tagline_ar: 'لمجموعات العيادات متعددة الفروع',
     segment: 'Dental group', trial: 0, prices: price(3000, 480, 480, 130),
-    limits: { branches: null, staff_users: null, chairs: null, active_patients: null, storage_gb: 2000, ai_scribe_minutes: 10000, ai_designs: 500, smile_simulations: 2000, messages: 50000 },
+    limits: { branches: null, staff_users: null, chairs: null, active_patients: null, storage_gb: 2000, ai_scribe_minutes: 10000, ai_designs: 500, smile_simulations: 2000, messages: 50000, supplies_credit: 2000 },
     modules: MODULES.filter((m) => (m.audience ?? 'clinic') === 'clinic' && m.kind !== 'addon').map((m) => m.code),
   },
   {
@@ -117,12 +118,32 @@ export async function seed(db: Db, opts: { adminEmail: string; adminPassword: st
     { code: 'ADDON-FCST', en: 'Revenue & cash forecast', ar: 'توقع الإيراد والسيولة', module_code: 'BI-FCST', p: price(400, 70, 70, 18) },
     { code: 'ADDON-NOSHOW', en: 'No-show prediction & smart fill', ar: 'توقع الغياب وملء المواعيد', module_code: 'BI-NOSHOW', p: price(300, 50, 50, 14) },
     { code: 'ADDON-SURG', en: 'Surgical risk alerts', ar: 'تنبيهات خطر الجراحة', module_code: 'PRD-SURG', p: price(300, 50, 50, 14) },
+    { code: 'ADDON-SUPPLY', en: 'Supplies delivery bundle', ar: 'باقة توصيل المستلزمات', module_code: 'GTM-SUPPLY', p: price(300, 50, 50, 14) },
+    { code: 'EXTRA-SUPPLY-1000', en: '+1,000 supplies credit / month', ar: 'رصيد مستلزمات ١٠٠٠ شهرياً', limit_key: 'supplies_credit', limit_amount: 1000, p: price(1000, 160, 160, 45) },
     { code: 'ADDON-GROUP', en: 'Branch roll-up & BI export', ar: 'تجميع الفروع وتصدير البيانات', module_code: 'BI-GROUP', p: price(800, 130, 130, 36) },
   ];
   for (const a of addons) {
     await db.query(
       `INSERT INTO addons (code, name_en, name_ar, module_code, limit_key, limit_amount, prices) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (code) DO NOTHING`,
       [a.code, a.en, a.ar, a.module_code ?? null, a.limit_key ?? null, a.limit_amount ?? null, JSON.stringify(a.p)]);
+  }
+
+  // Supplies catalog (OPS-MKT): created once; the Admin edits prices afterwards.
+  for (const v of VENDORS) {
+    for (const cur of (v.egpOnly ? ['EGP'] : Object.keys(FX))) {
+      const fx = FX[cur];
+      const row = (await db.query(
+        `INSERT INTO supply_vendors (name_ar, name_en, kind, currency, delivery_days, delivery_fee, min_order) VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (name_en, currency) DO NOTHING RETURNING id`,
+        [v.name_ar, v.name_en, v.kind, cur, v.delivery_days, Math.round(v.fee * fx * 100) / 100, Math.round(v.min * fx * 100) / 100])).rows[0];
+      if (!row) continue;
+      for (const [sku, ar, en, category, unit, pack, packAr, packEn, egp, vendors] of PRODUCTS) {
+        if (!vendors.includes(v.key)) continue;
+        await db.query(
+          `INSERT INTO supply_products (vendor_id, sku, name_ar, name_en, category, unit, pack_size, pack_ar, pack_en, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [row.id, sku, ar, en, category, unit, pack, packAr, packEn, Math.round(egp * fx * VENDOR_FACTOR[v.key] * 100) / 100]);
+      }
+    }
   }
 }
 

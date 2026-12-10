@@ -320,4 +320,24 @@ await O('PUT', `/clinic/patients/${pts[1].id}/risk-factors`, { sugar: 'low', flu
   await visit(H, pts[2].id, ['الدكتور: عندك جير كتير ونزيف في اللثة.', 'الدكتور: هنعمل تنظيف عميق على جلستين والتكلفة ١٢٠٠.', 'المريض: هو التنظيف بيضعف السنان؟', 'الدكتور: لا خالص، بالعكس بيحمي اللثة. لو عندك أي سؤال قوليلي، ونحجز الجلسة التانية بعد أسبوعين.'].join('\n'));
 }
 
+// Phase 6c: supplies marketplace — items tied to the catalog, a budget, a draft from low stock and one on its way.
+{
+  const cat = await O('GET', '/clinic/supplies/catalog');
+  const inv = await O('GET', '/clinic/inventory/items');
+  const prod = (sku, kind = 'holool') => cat.products.find((p) => p.sku === sku && p.vendor_kind === kind);
+  await O('PUT', '/clinic/supplies/settings', { monthly_budget: 15000 });
+  for (const [sku, auto, packs] of [['GLV-M', true, 3], ['GAUZE', true, 2], ['ANES-CART', false, null], ['COMP-A2', false, null], ['PROPHY', false, null], ['FILE-SET', false, 2]]) {
+    const it = inv.find((i) => i.sku === sku);
+    if (it) await O('PUT', `/clinic/supplies/items/${it.id}`, { supply_product_id: prod(sku).id, auto_reorder: auto, reorder_packs: packs });
+  }
+  await O('POST', '/clinic/supplies/sweep', {});
+  // An order from a distributor, approved and shipped by HOLOOL logistics.
+  const nile = cat.products.filter((p) => p.vendor_en === 'Nile Dental Supply');
+  const po = await O('POST', '/clinic/supplies/orders', { place: br, lines: [{ product_id: nile.find((p) => p.sku === 'IMPL-FIX').id, packs: 2 }, { product_id: nile.find((p) => p.sku === 'BOND').id, packs: 2 }] });
+  await O('POST', `/clinic/supplies/orders/${po.id}/approve`, {});
+  const adm = (await call(null, 'POST', '/auth/admin/login', { login: process.env.ADMIN_EMAIL ?? 'admin@holool.local', password: process.env.ADMIN_PASSWORD ?? 'change-me-now' })).token;
+  await call(adm, 'POST', `/admin/supply-orders/${po.id}/status`, { status: 'confirmed', expected_on: ymdAt(2) });
+  await call(adm, 'POST', `/admin/supply-orders/${po.id}/status`, { status: 'shipped', carrier: 'Bosta', tracking_ref: 'BST-4471902' });
+}
+
 console.log(JSON.stringify({ branch: br, mona, today, booking: ob.link.replace(/[^/]+$/, 'ebtisama') }));

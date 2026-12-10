@@ -51,6 +51,7 @@ export async function inventoryRoutes(app: FastifyInstance) {
         id: r.id, sku: r.sku, name_ar: r.name_ar, name_en: r.name_en, unit: r.unit, reorder_level: Number(r.reorder_level),
         here, central: r2(Number(r.central)), value_here: r2(Number(r.value_here)), next_expiry: r.next_expiry, expiring_qty: r2(Number(r.expiring_qty)),
         low: here <= Number(r.reorder_level), short: here < 0,
+        supply_product_id: r.supply_product_id, auto_reorder: r.auto_reorder, reorder_packs: r.reorder_packs == null ? null : Number(r.reorder_packs),
       };
     });
   }));

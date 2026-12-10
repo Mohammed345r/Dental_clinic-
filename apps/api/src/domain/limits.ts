@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const LIMIT_KEYS = [
   'branches', 'staff_users', 'chairs', 'active_patients', 'storage_gb',
   'ai_scribe_minutes', 'ai_designs', 'smile_simulations', 'messages',
-  'active_cases_month', 'connected_clinics',
+  'active_cases_month', 'connected_clinics', 'supplies_credit',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type Limits = Partial<Record<LimitKey, number | null>>;

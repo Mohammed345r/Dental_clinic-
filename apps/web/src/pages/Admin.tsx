@@ -27,7 +27,7 @@ async function adm<T = any>(path: string, init: { method?: string; body?: unknow
   return data as T;
 }
 
-const LIMIT_KEYS = ['branches', 'staff_users', 'chairs', 'active_patients', 'storage_gb', 'ai_scribe_minutes', 'ai_designs', 'smile_simulations', 'messages', 'active_cases_month', 'connected_clinics'] as const;
+const LIMIT_KEYS = ['branches', 'staff_users', 'chairs', 'active_patients', 'storage_gb', 'ai_scribe_minutes', 'ai_designs', 'smile_simulations', 'messages', 'active_cases_month', 'connected_clinics', 'supplies_credit'] as const;
 const CURRENCIES = ['EGP', 'SAR', 'AED', 'USD'] as const;
 type Price = { currency: string; cycle: 'monthly' | 'yearly'; amount: number };
 interface Pkg {
@@ -43,7 +43,7 @@ export function AdminApp() {
   useEffect(() => { const h = () => setSignedIn(false); window.addEventListener('holool:admin-out', h); return () => window.removeEventListener('holool:admin-out', h); }, []);
   if (!signedIn) return <AdminLogin onIn={() => setSignedIn(true)} />;
   const nav: [string, Key, string][] = [['clinics', 'ad_clinics', 'clinic'], ['packages', 'ad_packages', 'payments'], ['addons', 'ad_addons', 'supplies'],
-    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['models', 'adm_models', 'ai-spark'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
+    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['models', 'adm_models', 'ai-spark'], ['devices', 'ad_devices', 'cloud-sync'], ['leads', 'ad_leads', 'messages'], ['supplies', 'ad_supplies', 'supplies'], ['settings', 'settings', 'settings']];
   return (
     <div className="app">
       <aside className="rail" aria-label={t('adminConsole')}>
@@ -66,6 +66,7 @@ export function AdminApp() {
           <Route path="models" element={<PredictionModels />} />
           <Route path="devices" element={<Devices />} />
           <Route path="leads" element={<Leads />} />
+          <Route path="supplies" element={<AdminSupplies />} />
           <Route path="settings" element={<PlatformSettings />} />
           <Route path="*" element={<Navigate to="/admin/clinics" replace />} />
         </Routes>
@@ -601,6 +602,159 @@ function Leads() {
 }
 
 
+
+
+// ───────────────────────────── Supplies catalog and every clinic's orders (FR-MKT-01, FR-MKT-03, FR-SUP-02)
+interface SVendor { id: string; name_ar: string; name_en: string; kind: 'holool' | 'distributor'; currency: string; delivery_days: number; delivery_fee: number; min_order: number; active: boolean; products: number }
+interface SProduct { id: string; vendor_id: string; sku: string; name_ar: string; name_en: string; category: string; unit: string; pack_size: number; pack_ar: string | null; pack_en: string | null; price: number; active: boolean }
+interface SOrder { id: string; number: string; status: string; currency: string; total: number; clinic: string; branch_name: string | null; branch_city: string | null; vendor_ar: string; vendor_en: string; lines: number;
+  approved_at: string | null; expected_on: string | null; carrier: string | null; tracking_ref: string | null }
+const SO_CHIP: Record<string, string> = { approved: 'chip-blue', confirmed: 'chip-blue', shipped: 'chip-violet', delivered: 'chip-mint', received: 'chip-mint', cancelled: 'chip-danger' };
+
+function AdminSupplies() {
+  const { t, pick, locale, fail, toast } = useApp();
+  const [tab, setTab] = useState<'orders' | 'vendors' | 'products'>('orders');
+  const [status, setStatus] = useState('open');
+  const [orders, loadOrders] = useAdm<SOrder[]>(`/admin/supply-orders?status=${status}`);
+  const [vendors, loadVendors] = useAdm<SVendor[]>('/admin/supply-vendors');
+  const [vendorId, setVendorId] = useState('');
+  const [products, loadProducts] = useAdm<SProduct[]>(`/admin/supply-products${vendorId ? `?vendor_id=${vendorId}` : ''}`);
+  const [editV, setEditV] = useState<Partial<SVendor> | null>(null);
+  const [editP, setEditP] = useState<Partial<SProduct> | null>(null);
+  const [ship, setShip] = useState<{ o: SOrder; status: 'confirmed' | 'shipped' | 'delivered'; carrier: string; tracking_ref: string; expected_on: string } | null>(null);
+  const vName = (id: string) => { const v = vendors?.find((x) => x.id === id); return v ? `${pick(v)} · ${v.currency}` : ''; };
+
+  async function move() {
+    if (!ship) return;
+    try {
+      await adm(`/admin/supply-orders/${ship.o.id}/status`, { method: 'POST', body: { status: ship.status, ...(ship.carrier ? { carrier: ship.carrier } : {}), ...(ship.tracking_ref ? { tracking_ref: ship.tracking_ref } : {}), ...(ship.expected_on ? { expected_on: ship.expected_on } : {}) } });
+      toast(t('saved')); setShip(null); loadOrders();
+    } catch (e) { fail(e); }
+  }
+  async function saveV(e: FormEvent) {
+    e.preventDefault();
+    const v = editV!;
+    const body = { name_ar: v.name_ar, name_en: v.name_en, kind: v.kind ?? 'distributor', currency: v.currency ?? 'EGP', delivery_days: Number(v.delivery_days ?? 2), delivery_fee: Number(v.delivery_fee ?? 0), min_order: Number(v.min_order ?? 0), active: v.active ?? true };
+    try { await adm(v.id ? `/admin/supply-vendors/${v.id}` : '/admin/supply-vendors', { method: v.id ? 'PUT' : 'POST', body }); toast(t('saved')); setEditV(null); loadVendors(); } catch (x) { fail(x); }
+  }
+  async function saveP(e: FormEvent) {
+    e.preventDefault();
+    const p = editP!;
+    const body = { vendor_id: p.vendor_id, sku: p.sku, name_ar: p.name_ar, name_en: p.name_en, category: p.category || 'general', unit: p.unit || 'pcs', pack_size: Number(p.pack_size ?? 1),
+      pack_ar: p.pack_ar || null, pack_en: p.pack_en || null, price: Number(p.price ?? 0), active: p.active ?? true };
+    try { await adm(p.id ? `/admin/supply-products/${p.id}` : '/admin/supply-products', { method: p.id ? 'PUT' : 'POST', body }); toast(t('saved')); setEditP(null); loadProducts(); } catch (x) { fail(x); }
+  }
+  const nextOf: Record<string, ('confirmed' | 'shipped' | 'delivered')[]> = { approved: ['confirmed', 'shipped'], confirmed: ['shipped'], shipped: ['delivered'] };
+  const actLabel = { confirmed: 'ads_confirm', shipped: 'ads_ship', delivered: 'ads_deliver' } as const;
+
+  return (
+    <>
+      <PageTop title={t('ad_supplies')} sub={t('ads_ordersSub')}
+        action={tab === 'vendors' ? <button className="btn btn-ink" onClick={() => setEditV({ kind: 'distributor', currency: 'EGP', active: true })}><Icon name="plus" size="sm" />{t('ads_newVendor')}</button>
+          : tab === 'products' ? <button className="btn btn-ink" disabled={!vendors?.length} onClick={() => setEditP({ vendor_id: vendorId || vendors![0].id, active: true, pack_size: 1, unit: 'pcs', category: 'general' })}><Icon name="plus" size="sm" />{t('ads_newProduct')}</button> : undefined} />
+      <div className="seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
+        {(['orders', 'vendors', 'products'] as const).map((k) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t(`ads_${k}` as Key)}</button>)}
+      </div>
+
+      {tab === 'orders' && <section className="card stack">
+        <div className="seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
+          {['open', 'shipped', 'received', 'all'].map((s) => <button key={s} role="tab" aria-selected={status === s} className={status === s ? 'on' : ''} onClick={() => setStatus(s)}>{t(s === 'open' ? 'sp_open' : s === 'all' ? 'sp_all' : `sp_st_${s}` as Key)}</button>)}
+        </div>
+        {orders?.length === 0 ? <div className="empty muted">{t('sp_none')}</div> : (
+          <table className="tbl"><thead><tr><th>{t('sp_number')}</th><th>{t('ads_clinic')}</th><th>{t('sp_vendor')}</th><th>{t('status')}</th><th>{t('sp_total')}</th><th>{t('sp_expected')}</th><th /></tr></thead>
+            <tbody>{(orders ?? []).map((o) => (
+              <tr key={o.id}>
+                <td><b className="num" dir="ltr">{o.number}</b><div className="caption muted">{o.approved_at ? fmtDate(o.approved_at, locale) : ''} · {o.lines} {t('sp_lines')}</div></td>
+                <td><b>{o.clinic}</b><div className="caption muted">{o.branch_name ?? t('sp_central')}{o.branch_city ? ` · ${o.branch_city}` : ''}</div></td>
+                <td>{locale === 'ar' ? o.vendor_ar : o.vendor_en}</td>
+                <td><span className={`chip ${SO_CHIP[o.status] ?? ''}`}>{t(`sp_st_${o.status}` as Key)}</span></td>
+                <td className="num">{fmtMoney(o.total, locale, o.currency)}</td>
+                <td className="small">{o.expected_on ? fmtDate(o.expected_on, locale) : '—'}{o.tracking_ref && <div className="caption muted ltr">{o.carrier} {o.tracking_ref}</div>}</td>
+                <td><div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>{(nextOf[o.status] ?? []).map((n) => (
+                  <button key={n} className="btn btn-sm btn-outline" onClick={() => setShip({ o, status: n, carrier: o.carrier ?? '', tracking_ref: o.tracking_ref ?? '', expected_on: (o.expected_on ?? '').slice(0, 10) })}>{t(actLabel[n])}</button>
+                ))}</div></td>
+              </tr>
+            ))}</tbody></table>
+        )}
+      </section>}
+
+      {tab === 'vendors' && <section className="card stack">
+        <table className="tbl"><thead><tr><th>{t('name')}</th><th>{t('ads_kind')}</th><th>{t('ads_currency')}</th><th>{t('ads_deliveryDays')}</th><th>{t('ads_deliveryFee')}</th><th>{t('ads_minOrder')}</th><th>{t('ads_products_n')}</th><th>{t('status')}</th></tr></thead>
+          <tbody>{(vendors ?? []).map((v) => (
+            <tr key={v.id} className="clickable" onClick={() => setEditV(v)}>
+              <td><b>{pick(v)}</b></td>
+              <td><span className={`chip ${v.kind === 'holool' ? 'chip-blue' : ''}`}>{t(v.kind === 'holool' ? 'sp_holool' : 'sp_distributor')}</span></td>
+              <td>{v.currency}</td><td className="num">{v.delivery_days}</td><td className="num">{fmtMoney(v.delivery_fee, locale, v.currency)}</td><td className="num">{fmtMoney(v.min_order, locale, v.currency)}</td>
+              <td className="num">{v.products}</td><td>{v.active ? <span className="chip chip-mint">{t('active')}</span> : <span className="chip">{t('inactive')}</span>}</td>
+            </tr>
+          ))}</tbody></table>
+      </section>}
+
+      {tab === 'products' && <section className="card stack">
+        <select className="input" style={{ width: 'auto', alignSelf: 'flex-start' }} value={vendorId} onChange={(e) => setVendorId(e.target.value)} aria-label={t('sp_vendor')}>
+          <option value="">{t('sp_allVendors')}</option>
+          {(vendors ?? []).map((v) => <option key={v.id} value={v.id}>{pick(v)} · {v.currency}</option>)}
+        </select>
+        <table className="tbl"><thead><tr><th>{t('sp_product')}</th><th>{t('sp_vendor')}</th><th>{t('ads_category')}</th><th>{t('sp_pack')}</th><th>{t('sp_price')}</th><th>{t('status')}</th></tr></thead>
+          <tbody>{(products ?? []).map((p) => (
+            <tr key={p.id} className="clickable" onClick={() => setEditP(p)}>
+              <td><b>{pick(p)}</b><div className="caption muted ltr">{p.sku}</div></td>
+              <td className="small">{vName(p.vendor_id)}</td>
+              <td>{t(`cat_${p.category}` as Key)}</td>
+              <td className="small">{locale === 'ar' ? p.pack_ar : p.pack_en} <span className="muted num">({p.pack_size} {p.unit})</span></td>
+              <td className="num">{p.price}</td>
+              <td>{p.active ? <span className="chip chip-mint">{t('active')}</span> : <span className="chip">{t('inactive')}</span>}</td>
+            </tr>
+          ))}</tbody></table>
+      </section>}
+
+      {ship && <Dialog title={`${t(actLabel[ship.status])} · ${ship.o.number}`} onClose={() => setShip(null)}>
+        <p className="small" style={{ margin: 0 }}><b>{ship.o.clinic}</b> · {ship.o.branch_name ?? t('sp_central')}</p>
+        {ship.status !== 'delivered' && <div className="kv" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <label className="lbl">{t('ads_carrier')}<input className="input" value={ship.carrier} onChange={(e) => setShip({ ...ship, carrier: e.target.value })} /></label>
+          <label className="lbl">{t('sp_tracking')}<input className="input ltr" value={ship.tracking_ref} onChange={(e) => setShip({ ...ship, tracking_ref: e.target.value })} /></label>
+          <label className="lbl">{t('sp_expected')}<input className="input" type="date" value={ship.expected_on} onChange={(e) => setShip({ ...ship, expected_on: e.target.value })} /></label>
+        </div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-outline" onClick={() => setShip(null)}>{t('cancel')}</button><button className="btn btn-ink" onClick={move}>{t(actLabel[ship.status])}</button></div>
+      </Dialog>}
+
+      {editV && <Dialog title={editV.id ? pick(editV as SVendor) : t('ads_newVendor')} onClose={() => setEditV(null)}>
+        <form className="stack" onSubmit={saveV}>
+          <div className="kv" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <label className="lbl">{t('ad_nameAr')}<input className="input" required value={editV.name_ar ?? ''} onChange={(e) => setEditV({ ...editV, name_ar: e.target.value })} /></label>
+            <label className="lbl">{t('ad_nameEn')}<input className="input" required value={editV.name_en ?? ''} onChange={(e) => setEditV({ ...editV, name_en: e.target.value })} /></label>
+            <label className="lbl">{t('ads_kind')}<select className="input" value={editV.kind} onChange={(e) => setEditV({ ...editV, kind: e.target.value as SVendor['kind'] })}><option value="holool">{t('sp_holool')}</option><option value="distributor">{t('sp_distributor')}</option></select></label>
+            <label className="lbl">{t('ads_currency')}<select className="input" value={editV.currency} onChange={(e) => setEditV({ ...editV, currency: e.target.value })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+            <label className="lbl">{t('ads_deliveryDays')}<input className="input num" type="number" min={0} value={editV.delivery_days ?? 2} onChange={(e) => setEditV({ ...editV, delivery_days: Number(e.target.value) })} /></label>
+            <label className="lbl">{t('ads_deliveryFee')}<input className="input num" type="number" min={0} value={editV.delivery_fee ?? 0} onChange={(e) => setEditV({ ...editV, delivery_fee: Number(e.target.value) })} /></label>
+            <label className="lbl">{t('ads_minOrder')}<input className="input num" type="number" min={0} value={editV.min_order ?? 0} onChange={(e) => setEditV({ ...editV, min_order: Number(e.target.value) })} /></label>
+            <label className="row small" style={{ gap: 6, alignSelf: 'end' }}><input type="checkbox" checked={editV.active ?? true} onChange={(e) => setEditV({ ...editV, active: e.target.checked })} />{t('active')}</label>
+          </div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn btn-outline" onClick={() => setEditV(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+        </form>
+      </Dialog>}
+
+      {editP && <Dialog title={editP.id ? pick(editP as SProduct) : t('ads_newProduct')} onClose={() => setEditP(null)}>
+        <form className="stack" onSubmit={saveP}>
+          <div className="kv" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <label className="lbl" style={{ gridColumn: '1 / -1' }}>{t('sp_vendor')}<select className="input" value={editP.vendor_id} onChange={(e) => setEditP({ ...editP, vendor_id: e.target.value })}>{(vendors ?? []).map((v) => <option key={v.id} value={v.id}>{pick(v)} · {v.currency}</option>)}</select></label>
+            <label className="lbl">SKU<input className="input ltr" required value={editP.sku ?? ''} onChange={(e) => setEditP({ ...editP, sku: e.target.value })} /></label>
+            <label className="lbl">{t('ads_category')}<input className="input ltr" value={editP.category ?? ''} onChange={(e) => setEditP({ ...editP, category: e.target.value })} /></label>
+            <label className="lbl">{t('ad_nameAr')}<input className="input" required value={editP.name_ar ?? ''} onChange={(e) => setEditP({ ...editP, name_ar: e.target.value })} /></label>
+            <label className="lbl">{t('ad_nameEn')}<input className="input" required value={editP.name_en ?? ''} onChange={(e) => setEditP({ ...editP, name_en: e.target.value })} /></label>
+            <label className="lbl">{t('ads_unit')}<input className="input ltr" value={editP.unit ?? ''} onChange={(e) => setEditP({ ...editP, unit: e.target.value })} /></label>
+            <label className="lbl">{t('ads_packSize')}<input className="input num" type="number" min={0.01} step="any" value={editP.pack_size ?? 1} onChange={(e) => setEditP({ ...editP, pack_size: Number(e.target.value) })} /></label>
+            <label className="lbl">{t('ads_packAr')}<input className="input" value={editP.pack_ar ?? ''} onChange={(e) => setEditP({ ...editP, pack_ar: e.target.value })} /></label>
+            <label className="lbl">{t('ads_packEn')}<input className="input" value={editP.pack_en ?? ''} onChange={(e) => setEditP({ ...editP, pack_en: e.target.value })} /></label>
+            <label className="lbl">{t('sp_price')}<input className="input num" type="number" min={0} step="any" required value={editP.price ?? ''} onChange={(e) => setEditP({ ...editP, price: Number(e.target.value) })} /></label>
+            <label className="row small" style={{ gap: 6, alignSelf: 'end' }}><input type="checkbox" checked={editP.active ?? true} onChange={(e) => setEditP({ ...editP, active: e.target.checked })} />{t('active')}</label>
+          </div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn btn-outline" onClick={() => setEditP(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+        </form>
+      </Dialog>}
+    </>
+  );
+}
 
 // ───────────────────────────── Platform settings (FR-TRI-03)
 function PlatformSettings() {

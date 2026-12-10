@@ -44,6 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/lab', label: 'lab', icon: 'tooth', show: can('OPS-LAB') },
     { to: '/finance', label: 'finance', icon: 'finance', show: can('OPS-COMM') || (owner && (can('OPS-COST') || can('RCM-ORTHO'))) },
     { to: '/inventory', label: 'inventory', icon: 'inventory', show: can('OPS-INV') },
+    { to: '/supplies', label: 'supplies', icon: 'supplies', show: can('OPS-MKT') },
     { to: '/team', label: 'users', icon: 'clinic', show: can('PLT-IAM') },
     { to: '/roles', label: 'roles', icon: 'security', show: can('PLT-IAM') },
     { to: '/insights', label: 'insights', icon: 'reports', show: can('BI-KPI') || can('BI-GROUP') || (owner && can('BI-FCST')) },
