@@ -1,0 +1,478 @@
+/** HOLOOL platform admin console (FRD 3.1, 3.2, FR-SUB-06, FR-ROLE-05). Its own sign-in and token, apart from clinic sessions. */
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../api';
+import { useApp } from '../app-context';
+import { fmtDate, fmtMoney, type Key } from '../i18n';
+import { errorText } from '../i18n-errors';
+import { Icon, LogoMark } from '../icons';
+import { Dialog, PageTop } from '../Shell';
+
+const TOKEN = 'holool.admin.token';
+let adminToken: string | null = localStorage.getItem(TOKEN);
+const setAdminToken = (t: string | null) => { adminToken = t; t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); };
+
+async function adm<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/v1${path}`, {
+    method: init.method ?? 'GET',
+    headers: { ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(adminToken ? { authorization: `Bearer ${adminToken}` } : {}) },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const text = await res.text();
+  const data = text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text;
+  if (!res.ok) {
+    if (res.status === 401) { setAdminToken(null); window.dispatchEvent(new Event('holool:admin-out')); }
+    throw new ApiError(res.status, data?.error ?? 'error', data?.message ?? res.statusText, data?.details);
+  }
+  return data as T;
+}
+
+const LIMIT_KEYS = ['branches', 'staff_users', 'chairs', 'active_patients', 'storage_gb', 'ai_scribe_minutes', 'ai_designs', 'smile_simulations', 'messages', 'active_cases_month', 'connected_clinics'] as const;
+const CURRENCIES = ['EGP', 'SAR', 'AED', 'USD'] as const;
+type Price = { currency: string; cycle: 'monthly' | 'yearly'; amount: number };
+interface Pkg {
+  id: string; slug: string; audience: 'clinic' | 'partner'; visibility: 'published' | 'hidden' | 'private'; display_order: number; recommended: boolean; is_archived: boolean;
+  version: number; name_ar: string; name_en: string; tagline_ar: string; tagline_en: string; target_segment: string; trial_days: number;
+  limits: Record<string, number | null>; prices: Price[]; yearly_discount_pct: number; modules: string[];
+}
+interface Mod { code: string; domain: string; name_ar: string; name_en: string; status: string; kind: string; audience: string; admin_enabled_only: boolean; requires: string[] }
+
+export function AdminApp() {
+  const { t, locale, setLocale } = useApp();
+  const [signedIn, setSignedIn] = useState(Boolean(adminToken));
+  useEffect(() => { const h = () => setSignedIn(false); window.addEventListener('holool:admin-out', h); return () => window.removeEventListener('holool:admin-out', h); }, []);
+  if (!signedIn) return <AdminLogin onIn={() => setSignedIn(true)} />;
+  const nav: [string, Key, string][] = [['clinics', 'ad_clinics', 'clinic'], ['packages', 'ad_packages', 'payments'], ['addons', 'ad_addons', 'supplies'],
+    ['roles', 'ad_roles', 'security'], ['modules', 'ad_modules', 'reports'], ['leads', 'ad_leads', 'messages'], ['settings', 'settings', 'settings']];
+  return (
+    <div className="app">
+      <aside className="rail" aria-label={t('adminConsole')}>
+        <span className="logo"><LogoMark /><span>HOLOOL</span><span className="chip chip-blue">{t('adminShort')}</span></span>
+        <nav style={{ display: 'contents' }}>
+          {nav.map(([to, label, icon]) => (
+            <NavLink key={to} to={`/admin/${to}`} className={({ isActive }) => `nv ${isActive ? 'active' : ''}`}><Icon name={icon} />{t(label)}</NavLink>
+          ))}
+        </nav>
+        <button className="btn btn-outline btn-sm" style={{ marginTop: 'auto' }} onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}><Icon name="globe" size="sm" />{t('language')}</button>
+        <button className="btn btn-sm" onClick={() => { setAdminToken(null); setSignedIn(false); }}><Icon name="logout" size="sm" className="flip" />{t('signOut')}</button>
+      </aside>
+      <main className="main">
+        <Routes>
+          <Route path="clinics" element={<Clinics />} />
+          <Route path="packages" element={<Packages />} />
+          <Route path="addons" element={<AddonsCoupons />} />
+          <Route path="roles" element={<RoleTemplates />} />
+          <Route path="modules" element={<Modules />} />
+          <Route path="leads" element={<Leads />} />
+          <Route path="settings" element={<PlatformSettings />} />
+          <Route path="*" element={<Navigate to="/admin/clinics" replace />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
+function AdminLogin({ onIn }: { onIn: () => void }) {
+  const { t, locale } = useApp();
+  const [f, setF] = useState({ login: '', password: '' });
+  const [err, setErr] = useState('');
+  return (
+    <div className="auth">
+      <form className="side" onSubmit={async (e) => {
+        e.preventDefault(); setErr('');
+        try { setAdminToken((await adm<{ token: string }>('/auth/admin/login', { method: 'POST', body: f })).token); onIn(); }
+        catch (x) { setErr(x instanceof ApiError ? (x.code === 'unauthorized' ? t('wrongLogin') : errorText(x, locale)) : t('error')); }
+      }}>
+        <span className="logo"><LogoMark /><span>{t('adminConsole')}</span></span>
+        <div><h1 className="title" style={{ fontSize: 28, lineHeight: '36px' }}>{t('signIn')}</h1><p className="muted">{t('adminSignInLead')}</p></div>
+        <label className="lbl">{t('login')}<input className="input ltr" autoComplete="username" required value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })} /></label>
+        <label className="lbl">{t('password')}<input className="input" type="password" autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        {err && <div className="banner danger" role="alert">{err}</div>}
+        <button className="btn btn-ink">{t('signIn')}</button>
+      </form>
+      <div className="photo" style={{ background: 'var(--brand)' }} role="presentation" />
+    </div>
+  );
+}
+
+/** Loads once, reloads on demand, shows errors as toasts. */
+function useAdm<T>(path: string) {
+  const { fail } = useApp();
+  const [data, setData] = useState<T | null>(null);
+  const load = () => adm<T>(path).then(setData).catch(fail);
+  useEffect(() => { load(); }, [path]);
+  return [data, load] as const;
+}
+
+const stateChip: Record<string, string> = { trial: 'chip-blue', active: 'chip-mint', past_due: 'chip-warning', suspended: 'chip-danger', cancelled: '' };
+
+// ───────────────────────────── Clinics (FR-SUB-06)
+interface Tenant { id: string; name: string; kind: string; country: string; created_at: string; state: string; billing_cycle: string; currency: string;
+  renewal_date: string | null; trial_ends_at: string | null; package: string; branches: number; staff_users: number; active_patients: number; mrr: string | number;
+  support: { until: string; scope: 'read' | 'full' } | null }
+
+function Clinics() {
+  const { t, locale } = useApp();
+  const [rows, load] = useAdm<Tenant[]>('/admin/tenants');
+  const [pkgs] = useAdm<Pkg[]>('/admin/packages');
+  const [q, setQ] = useState('');
+  const [act, setAct] = useState<{ kind: 'extend' | 'suspend' | 'package' | 'support'; tn: Tenant } | null>(null);
+  const shown = (rows ?? []).filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()));
+  const count = (s: string) => (rows ?? []).filter((r) => r.state === s).length;
+  const mrr = useMemo(() => {
+    const by: Record<string, number> = {};
+    for (const r of rows ?? []) by[r.currency] = (by[r.currency] ?? 0) + Number(r.mrr ?? 0);
+    return Object.entries(by).filter(([, v]) => v > 0);
+  }, [rows]);
+  return (
+    <>
+      <PageTop title={t('ad_clinics')} />
+      <div className="grid">
+        {[['ad_total', rows?.length ?? 0], ['ss_active', count('active')], ['ss_trial', count('trial')], ['ss_past_due', count('past_due')]].map(([k, v]) => (
+          <div key={k as string} className="card c3 stack" style={{ gap: 4 }}><span className="caption muted">{t(k as Key)}</span><b className="num" style={{ fontSize: 28 }}>{v as number}</b></div>
+        ))}
+        <div className="card c12 row" style={{ gap: 24 }}><span className="caption muted">{t('ad_mrr')}</span>
+          {mrr.length ? mrr.map(([c, v]) => <b key={c} className="num">{fmtMoney(v, locale, c)}</b>) : <span className="muted">—</span>}</div>
+        <section className="card c12 stack">
+          <div className="field" role="search"><Icon name="search" size="sm" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('ad_search')} aria-label={t('ad_search')} /></div>
+          <table className="tbl">
+            <thead><tr><th>{t('name')}</th><th>{t('ad_country')}</th><th>{t('ad_package')}</th><th>{t('ad_state')}</th><th>{t('ad_renewal')}</th><th className="end">{t('ad_usage')}</th><th className="end">{t('ad_mrr')}</th><th /></tr></thead>
+            <tbody>{shown.map((r) => (
+              <tr key={r.id}>
+                <td><b>{r.name}</b>{r.kind === 'partner' && <span className="chip" style={{ marginInlineStart: 6 }}>{t('aud_partner')}</span>}<div className="caption muted">{fmtDate(r.created_at, locale)}</div></td>
+                <td>{r.country}</td>
+                <td>{r.package} <span className="caption muted">{t(`cy_${r.billing_cycle}` as Key)}</span></td>
+                <td><span className={`chip ${stateChip[r.state] ?? ''}`}>{t(`ss_${r.state}` as Key)}</span>
+                  {r.support && <div className="caption" style={{ marginTop: 4 }}><Icon name="support" size="sm" /> {t(r.support.scope === 'full' ? 'supportFull' : 'supportRead')}</div>}</td>
+                <td className="small">{fmtDate(r.state === 'trial' ? r.trial_ends_at : r.renewal_date, locale)}</td>
+                <td className="end num small">{r.branches} · {r.staff_users} · {r.active_patients}</td>
+                <td className="end num">{Number(r.mrr) ? fmtMoney(r.mrr, locale, r.currency) : '—'}</td>
+                <td className="end"><div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                  {r.support && <button className="btn btn-sm btn-ink" onClick={() => setAct({ kind: 'support', tn: r })}>{t('ad_openSupport')}</button>}
+                  {['trial', 'past_due', 'suspended'].includes(r.state) && <button className="btn btn-sm btn-outline" onClick={() => setAct({ kind: 'extend', tn: r })}>{t('ad_extendTrial')}</button>}
+                  <button className="btn btn-sm btn-outline" onClick={() => setAct({ kind: 'package', tn: r })}>{t('ad_changePackage')}</button>
+                  {r.state !== 'suspended' && r.state !== 'cancelled' && <button className="btn btn-sm btn-outline danger-t" onClick={() => setAct({ kind: 'suspend', tn: r })}>{t('ad_suspend')}</button>}
+                </div></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      </div>
+      {act && <TenantAction act={act} pkgs={pkgs ?? []} onClose={() => setAct(null)} onDone={() => { setAct(null); load(); }} />}
+    </>
+  );
+}
+
+function TenantAction({ act, pkgs, onClose, onDone }: { act: { kind: 'extend' | 'suspend' | 'package' | 'support'; tn: Tenant }; pkgs: Pkg[]; onClose: () => void; onDone: () => void }) {
+  const { t, pick, fail, toast, locale } = useApp();
+  const [reason, setReason] = useState('');
+  const [days, setDays] = useState(7);
+  const [pkg, setPkg] = useState(pkgs.find((p) => p.audience === (act.tn.kind === 'partner' ? 'partner' : 'clinic'))?.id ?? '');
+  const title = { extend: t('ad_extendTrial'), suspend: t('ad_suspend'), package: t('ad_changePackage'), support: t('ad_openSupport') }[act.kind];
+  return (
+    <Dialog title={`${title} · ${act.tn.name}`} onClose={onClose}>
+      <form className="stack" onSubmit={async (e: FormEvent) => {
+        e.preventDefault();
+        if (act.kind === 'support') {
+          // FR-ACC-03: the clinic opens in its own tab on a session tied to the owner's consent.
+          const w = window.open('about:blank', '_blank');
+          try {
+            const r = await adm<{ token: string }>(`/admin/tenants/${act.tn.id}/support-session`, { method: 'POST', body: { reason } });
+            if (w) w.location.href = `/#support=${encodeURIComponent(r.token)}`;
+            onDone();
+          } catch (x) { w?.close(); fail(x); }
+          return;
+        }
+        const path = { extend: 'extend-trial', suspend: 'suspend', package: 'change-package' }[act.kind];
+        const body = { reason, ...(act.kind === 'extend' ? { days } : {}), ...(act.kind === 'package' ? { package_id: pkg } : {}) };
+        try { await adm(`/admin/tenants/${act.tn.id}/${path}`, { method: 'POST', body }); toast(t('saved')); onDone(); } catch (x) { fail(x); }
+      }}>
+        {act.kind === 'extend' && <label className="lbl">{t('ad_days')}<input className="input" type="number" min={1} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>}
+        {act.kind === 'package' && <label className="lbl">{t('ad_package')}<select className="input" value={pkg} onChange={(e) => setPkg(e.target.value)}>
+          {pkgs.filter((p) => !p.is_archived).map((p) => <option key={p.id} value={p.id}>{pick(p)} · v{p.version}</option>)}</select></label>}
+        {act.kind === 'support' && act.tn.support && <div className="banner info"><Icon name="support" /><span className="grow">{t(act.tn.support.scope === 'full' ? 'supportActiveFull' : 'supportActiveRead')} <b>{fmtDate(act.tn.support.until, locale)}</b></span></div>}
+        <label className="lbl">{t('reason')}<input className="input" required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} /><span className="caption muted">{t('ad_reasonHint')}</span></label>
+        <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button>
+          <button className={`btn ${act.kind === 'suspend' ? 'btn-danger' : 'btn-ink'}`}>{title}</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+// ───────────────────────────── Packages (FR-PKG-04..12)
+function Packages() {
+  const { t, pick, locale, fail, toast } = useApp();
+  const [pkgs, load] = useAdm<Pkg[]>('/admin/packages');
+  const [mods] = useAdm<Mod[]>('/admin/modules');
+  const [edit, setEdit] = useState<Pkg | 'new' | null>(null);
+  const call = async (path: string, body: unknown, msg = t('saved')) => { try { const r = await adm(path, { method: 'POST', body }); toast(msg); load(); return r; } catch (x) { fail(x); } };
+  return (
+    <>
+      <PageTop title={t('ad_packages')} action={<button className="btn btn-ink" onClick={() => setEdit('new')}><Icon name="plus" size="sm" />{t('ad_newPackage')}</button>} />
+      <div className="grid">{(pkgs ?? []).filter((p) => !p.is_archived).map((p) => (
+        <section key={p.id} className="card c4 stack">
+          <div className="hd-row"><h2 className="card-t grow">{pick(p)}</h2>
+            {p.recommended && <span className="chip chip-blue">{t('ad_recommended')}</span>}
+            <span className={`chip ${p.visibility === 'published' ? 'chip-mint' : p.visibility === 'private' ? 'chip-warning' : ''}`}>{t(`vis_${p.visibility}` as Key)}</span></div>
+          <div className="caption muted"><span className="ltr">{p.slug}</span> · {t('ad_version')} {p.version} · {t(`aud_${p.audience}` as Key)} · {p.trial_days} {t('ad_trialDays')}</div>
+          <p className="small">{locale === 'ar' ? p.tagline_ar : p.tagline_en}</p>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{p.prices.map((x, i) => <span key={i} className="chip">{fmtMoney(x.amount, locale, x.currency)} / {t(`cy_${x.cycle}` as Key)}</span>)}</div>
+          <div className="small">{p.modules.length} {t('ad_modules')} · {LIMIT_KEYS.filter((k) => k in p.limits).slice(0, 4).map((k) => `${t(`lim_${k}` as Key)} ${p.limits[k] ?? '∞'}`).join(' · ')}</div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 'auto' }}>
+            <button className="btn btn-sm btn-ink" onClick={() => setEdit(p)}>{t('edit')}</button>
+            <select className="input" style={{ width: 'auto', height: 32 }} aria-label={t('ad_state')} value={p.visibility}
+              onChange={async (e) => { const r = await call(`/admin/packages/${p.id}/visibility`, { visibility: e.target.value }); if (r?.private_token) prompt(t('ad_privateLink'), `${location.origin}/signup?package=${r.private_token}`); }}>
+              {(['published', 'hidden', 'private'] as const).map((v) => <option key={v} value={v}>{t(`vis_${v}` as Key)}</option>)}
+            </select>
+            <button className="btn btn-sm btn-outline" onClick={() => { const slug = prompt(t('ad_slug'), `${p.slug}-copy`); if (slug) call(`/admin/packages/${p.id}/clone`, { slug }); }}>{t('ad_clone')}</button>
+            <button className="btn btn-sm btn-outline danger-t" onClick={() => { if (confirm(`${t('ad_archive')}: ${pick(p)}?`)) call(`/admin/packages/${p.id}/archive`, {}); }}>{t('ad_archive')}</button>
+          </div>
+        </section>
+      ))}</div>
+      {edit && mods && <PackageEditor pkg={edit === 'new' ? null : edit} mods={mods} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
+    </>
+  );
+}
+
+function PackageEditor({ pkg, mods, onClose, onSaved }: { pkg: Pkg | null; mods: Mod[]; onClose: () => void; onSaved: () => void }) {
+  const { t, pick, locale, toast } = useApp();
+  const [f, setF] = useState(() => pkg ? { ...pkg } : {
+    slug: '', audience: 'clinic' as const, name_ar: '', name_en: '', tagline_ar: '', tagline_en: '', target_segment: '', trial_days: 14,
+    limits: { branches: 1, staff_users: 5, chairs: 2, active_patients: null, messages: 500 } as Record<string, number | null>,
+    prices: [{ currency: 'EGP', cycle: 'monthly', amount: 0 }] as Price[], yearly_discount_pct: 0, modules: mods.filter((m) => m.kind === 'core' && m.audience === 'clinic').map((m) => m.code),
+    display_order: 99, recommended: false,
+  });
+  const [applyNow, setApplyNow] = useState(false);
+  const [err, setErr] = useState<{ msg: string; list?: string[] } | null>(null);
+  const domains = useMemo(() => {
+    const by = new Map<string, Mod[]>();
+    for (const m of mods.filter((x) => x.audience === f.audience)) by.set(m.domain, [...(by.get(m.domain) ?? []), m]);
+    return [...by.entries()];
+  }, [mods, f.audience]);
+  const toggle = (code: string) => setF({ ...f, modules: f.modules.includes(code) ? f.modules.filter((c) => c !== code) : [...f.modules, code] });
+  const setLimit = (k: string, v: string) => {
+    const limits = { ...f.limits };
+    if (v === '') limits[k] = null; else limits[k] = Number(v);
+    setF({ ...f, limits });
+  };
+  async function save(e: FormEvent) {
+    e.preventDefault(); setErr(null);
+    const body = { name_ar: f.name_ar, name_en: f.name_en, tagline_ar: f.tagline_ar, tagline_en: f.tagline_en, target_segment: f.target_segment, trial_days: f.trial_days,
+      limits: f.limits, prices: f.prices, yearly_discount_pct: f.yearly_discount_pct, modules: f.modules, display_order: f.display_order, recommended: f.recommended };
+    try {
+      if (pkg) {
+        const r = await adm(`/admin/packages/${pkg.id}`, { method: 'PUT', body: { ...body, apply_to_current: applyNow } });
+        toast(applyNow ? `${t('saved')} · ${r.subscribers_moved} ${t('ad_moved')}` : t('saved'));
+      } else {
+        await adm('/admin/packages', { method: 'POST', body: { ...body, slug: f.slug, audience: f.audience } }); toast(t('saved'));
+      }
+      onSaved();
+    } catch (x) {
+      if (x instanceof ApiError && x.code === 'package_rules') setErr({ msg: t('ad_rulesBroken'), list: (x.details as { message?: string; code?: string }[]).map((v) => v.message ?? JSON.stringify(v)) });
+      else setErr({ msg: x instanceof ApiError ? errorText(x, locale) : t('error') });
+    }
+  }
+  return (
+    <Dialog title={pkg ? `${t('ad_editPackage')} · ${pick(pkg)}` : t('ad_newPackage')} onClose={onClose} wide>
+      <form className="stack" onSubmit={save}>
+        {!pkg && <div className="row">
+          <label className="lbl grow">{t('ad_slug')}<input className="input ltr" required pattern="[a-z0-9-]{2,40}" value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value })} /></label>
+          <label className="lbl grow">{t('ad_audience')}<select className="input" value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as 'clinic', modules: [] })}>
+            <option value="clinic">{t('aud_clinic')}</option><option value="partner">{t('aud_partner')}</option></select></label>
+        </div>}
+        <div className="row">
+          <label className="lbl grow">{t('nameAr')}<input className="input" required value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} /></label>
+          <label className="lbl grow">{t('nameEn')}<input className="input ltr" required value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} /></label>
+        </div>
+        <div className="row">
+          <label className="lbl grow">{t('ad_tagline')} (ع)<input className="input" value={f.tagline_ar} onChange={(e) => setF({ ...f, tagline_ar: e.target.value })} /></label>
+          <label className="lbl grow">{t('ad_tagline')} (EN)<input className="input ltr" value={f.tagline_en} onChange={(e) => setF({ ...f, tagline_en: e.target.value })} /></label>
+        </div>
+        <div className="row">
+          <label className="lbl">{t('ad_trialDays')}<input className="input" type="number" min={0} max={90} value={f.trial_days} onChange={(e) => setF({ ...f, trial_days: Number(e.target.value) })} /></label>
+          <label className="lbl">{t('ad_yearlyDiscount')}<input className="input" type="number" min={0} max={100} value={f.yearly_discount_pct} onChange={(e) => setF({ ...f, yearly_discount_pct: Number(e.target.value) })} /></label>
+          <label className="row" style={{ gap: 8, alignSelf: 'flex-end', paddingBottom: 10 }}><input type="checkbox" checked={f.recommended} onChange={(e) => setF({ ...f, recommended: e.target.checked })} />{t('ad_recommended')}</label>
+        </div>
+
+        <h3>{t('ad_prices')}</h3>
+        {f.prices.map((p, i) => (
+          <div key={i} className="row">
+            <select className="input" style={{ width: 110 }} value={p.currency} onChange={(e) => setF({ ...f, prices: f.prices.map((x, j) => j === i ? { ...x, currency: e.target.value } : x) })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
+            <select className="input" style={{ width: 130 }} value={p.cycle} onChange={(e) => setF({ ...f, prices: f.prices.map((x, j) => j === i ? { ...x, cycle: e.target.value as Price['cycle'] } : x) })}>
+              <option value="monthly">{t('cy_monthly')}</option><option value="yearly">{t('cy_yearly')}</option></select>
+            <input className="input num grow" type="number" min={0} step="any" aria-label={t('ad_value')} value={p.amount} onChange={(e) => setF({ ...f, prices: f.prices.map((x, j) => j === i ? { ...x, amount: Number(e.target.value) } : x) })} />
+            <button type="button" className="btn btn-sm btn-outline" aria-label={t('remove')} disabled={f.prices.length === 1} onClick={() => setF({ ...f, prices: f.prices.filter((_, j) => j !== i) })}>×</button>
+          </div>
+        ))}
+        <button type="button" className="btn btn-sm btn-outline" style={{ alignSelf: 'flex-start' }} onClick={() => setF({ ...f, prices: [...f.prices, { currency: 'SAR', cycle: 'monthly', amount: 0 }] })}><Icon name="plus" size="sm" />{t('ad_addPrice')}</button>
+
+        <h3>{t('ad_limits')} <span className="caption muted">{t('ad_limitsHint')}</span></h3>
+        <div className="kv" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>{LIMIT_KEYS.filter((k) => f.audience === 'partner' || !['active_cases_month', 'connected_clinics'].includes(k)).map((k) => (
+          <label key={k} className="lbl">{t(`lim_${k}` as Key)}<input className="input num" type="number" min={0} placeholder={t('unlimited')} value={f.limits[k] ?? ''} onChange={(e) => setLimit(k, e.target.value)} /></label>
+        ))}</div>
+
+        <h3>{t('ad_modules')} <span className="caption muted num">{f.modules.length}</span></h3>
+        <div className="stack" style={{ maxHeight: 320, overflow: 'auto', gap: 12 }}>{domains.map(([d, ms]) => (
+          <div key={d}><div className="caption muted" style={{ marginBottom: 4 }}>{d}</div>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{ms.map((m) => (
+              <label key={m.code} className={`chip ${f.modules.includes(m.code) ? 'chip-blue' : ''}`} style={{ cursor: 'pointer' }} title={m.requires.length ? `${t('ad_requires')}: ${m.requires.join(', ')}` : undefined}>
+                <input type="checkbox" checked={f.modules.includes(m.code)} onChange={() => toggle(m.code)} style={{ marginInlineEnd: 4 }} />{pick(m)} <span className="ltr caption">{m.code}</span></label>
+            ))}</div></div>
+        ))}</div>
+
+        {pkg && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={applyNow} onChange={(e) => setApplyNow(e.target.checked)} />{t('ad_applyCurrent')}</label>}
+        {err && <div className="banner danger" role="alert">{err.msg}{err.list && <ul style={{ margin: '6px 0 0', paddingInlineStart: 18 }}>{err.list.map((l, i) => <li key={i}>{l}</li>)}</ul>}</div>}
+        <div className="acts"><button type="button" className="btn btn-outline" onClick={onClose}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+// ───────────────────────────── Add-ons (FR-PKG-08) and coupons (FR-PKG-09)
+function AddonsCoupons() {
+  const { t, pick, locale, fail, toast } = useApp();
+  const [addons, loadA] = useAdm<any[]>('/admin/addons');
+  const [coupons, loadC] = useAdm<any[]>('/admin/coupons');
+  const [mods] = useAdm<Mod[]>('/admin/modules');
+  const [dlg, setDlg] = useState<'addon' | 'coupon' | null>(null);
+  const [a, setA] = useState({ code: '', name_ar: '', name_en: '', type: 'limit', module_code: '', limit_key: 'branches', limit_amount: 1, currency: 'EGP', amount: 0 });
+  const today = new Date().toISOString().slice(0, 10);
+  const [c, setC] = useState({ code: '', kind: 'percent', value: 10, currency: 'EGP', valid_from: today, valid_to: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), usage_cap: '' });
+  const post = async (path: string, body: unknown, after: () => void) => { try { await adm(path, { method: 'POST', body }); toast(t('saved')); setDlg(null); after(); } catch (x) { fail(x); } };
+  return (
+    <>
+      <PageTop title={t('ad_addons')} action={<div className="row"><button className="btn btn-outline" onClick={() => setDlg('coupon')}>{t('ad_newCoupon')}</button><button className="btn btn-ink" onClick={() => setDlg('addon')}><Icon name="plus" size="sm" />{t('ad_newAddon')}</button></div>} />
+      <div className="grid">
+        <section className="card c7 stack"><h2 className="card-t">{t('addons')}</h2>
+          <table className="tbl"><thead><tr><th>{t('ad_code')}</th><th>{t('name')}</th><th>{t('ad_kind')}</th><th>{t('ad_prices')}</th></tr></thead>
+            <tbody>{(addons ?? []).map((x) => <tr key={x.id}><td className="ltr small">{x.code}</td><td>{pick(x)}</td>
+              <td className="small">{x.module_code ? <>{t('ad_module')} <span className="ltr">{x.module_code}</span></> : <>{t(`lim_${x.limit_key}` as Key)} +{x.limit_amount}</>}</td>
+              <td className="small">{(x.prices as Price[]).map((p) => `${fmtMoney(p.amount, locale, p.currency)}/${t(`cy_${p.cycle}` as Key)}`).join(' · ')}</td></tr>)}</tbody></table>
+        </section>
+        <section className="card c5 stack"><h2 className="card-t">{t('ad_newCoupon').replace(/^\S+ /, '')}</h2>
+          <table className="tbl"><thead><tr><th>{t('ad_code')}</th><th>{t('ad_value')}</th><th>{t('ad_validity')}</th><th className="end">{t('ad_used')}</th></tr></thead>
+            <tbody>{(coupons ?? []).map((x) => <tr key={x.id}><td className="ltr small"><b>{x.code}</b></td>
+              <td className="num">{x.kind === 'percent' ? `${Number(x.value)}%` : fmtMoney(x.value, locale, x.currency)}</td>
+              <td className="small">{fmtDate(x.valid_from, locale)} – {fmtDate(x.valid_to, locale)}</td>
+              <td className="end num">{x.used_count}{x.usage_cap ? ` / ${x.usage_cap}` : ''}</td></tr>)}</tbody></table>
+        </section>
+      </div>
+      {dlg === 'addon' && <Dialog title={t('ad_newAddon')} onClose={() => setDlg(null)}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); post('/admin/addons', { code: a.code, name_ar: a.name_ar, name_en: a.name_en,
+          ...(a.type === 'module' ? { module_code: a.module_code } : { limit_key: a.limit_key, limit_amount: a.limit_amount }), prices: [{ currency: a.currency, cycle: 'monthly', amount: a.amount }] }, loadA); }}>
+          <label className="lbl">{t('ad_code')}<input className="input ltr" required pattern="[A-Z0-9-]{2,40}" value={a.code} onChange={(e) => setA({ ...a, code: e.target.value.toUpperCase() })} /></label>
+          <div className="row"><label className="lbl grow">{t('nameAr')}<input className="input" required value={a.name_ar} onChange={(e) => setA({ ...a, name_ar: e.target.value })} /></label>
+            <label className="lbl grow">{t('nameEn')}<input className="input ltr" required value={a.name_en} onChange={(e) => setA({ ...a, name_en: e.target.value })} /></label></div>
+          <div className="seg" role="radiogroup">{(['limit', 'module'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={a.type === k} className={a.type === k ? 'on' : ''} onClick={() => setA({ ...a, type: k })}>{t(k === 'limit' ? 'ad_limitAddon' : 'ad_module')}</button>)}</div>
+          {a.type === 'module' ? <label className="lbl">{t('ad_module')}<select className="input" required value={a.module_code} onChange={(e) => setA({ ...a, module_code: e.target.value })}><option value="">—</option>
+            {(mods ?? []).filter((m) => m.kind !== 'core').map((m) => <option key={m.code} value={m.code}>{pick(m)} · {m.code}</option>)}</select></label>
+            : <div className="row"><label className="lbl grow">{t('ad_limits')}<select className="input" value={a.limit_key} onChange={(e) => setA({ ...a, limit_key: e.target.value })}>{LIMIT_KEYS.map((k) => <option key={k} value={k}>{t(`lim_${k}` as Key)}</option>)}</select></label>
+              <label className="lbl" style={{ width: 120 }}>+<input className="input" type="number" min={1} value={a.limit_amount} onChange={(e) => setA({ ...a, limit_amount: Number(e.target.value) })} /></label></div>}
+          <div className="row"><label className="lbl" style={{ width: 110 }}>{t('currency')}<select className="input" value={a.currency} onChange={(e) => setA({ ...a, currency: e.target.value })}>{CURRENCIES.map((x) => <option key={x}>{x}</option>)}</select></label>
+            <label className="lbl grow">{t('cy_monthly')}<input className="input" type="number" min={0} step="any" value={a.amount} onChange={(e) => setA({ ...a, amount: Number(e.target.value) })} /></label></div>
+          <div className="acts"><button type="button" className="btn btn-outline" onClick={() => setDlg(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+        </form></Dialog>}
+      {dlg === 'coupon' && <Dialog title={t('ad_newCoupon')} onClose={() => setDlg(null)}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); post('/admin/coupons', { code: c.code, kind: c.kind, value: c.value, ...(c.kind === 'fixed' ? { currency: c.currency } : {}),
+          valid_from: c.valid_from, valid_to: c.valid_to, ...(c.usage_cap ? { usage_cap: Number(c.usage_cap) } : {}) }, loadC); }}>
+          <label className="lbl">{t('ad_code')}<input className="input ltr" required pattern="[A-Z0-9]{3,30}" value={c.code} onChange={(e) => setC({ ...c, code: e.target.value.toUpperCase() })} /></label>
+          <div className="row"><label className="lbl grow">{t('ad_kind')}<select className="input" value={c.kind} onChange={(e) => setC({ ...c, kind: e.target.value })}><option value="percent">{t('ad_percent')}</option><option value="fixed">{t('ad_fixed')}</option></select></label>
+            <label className="lbl grow">{t('ad_value')}<input className="input" type="number" min={1} max={c.kind === 'percent' ? 100 : undefined} value={c.value} onChange={(e) => setC({ ...c, value: Number(e.target.value) })} /></label>
+            {c.kind === 'fixed' && <label className="lbl" style={{ width: 110 }}>{t('currency')}<select className="input" value={c.currency} onChange={(e) => setC({ ...c, currency: e.target.value })}>{CURRENCIES.map((x) => <option key={x}>{x}</option>)}</select></label>}</div>
+          <div className="row"><label className="lbl grow">{t('from')}<input className="input" type="date" required value={c.valid_from} onChange={(e) => setC({ ...c, valid_from: e.target.value })} /></label>
+            <label className="lbl grow">{t('to')}<input className="input" type="date" required value={c.valid_to} onChange={(e) => setC({ ...c, valid_to: e.target.value })} /></label>
+            <label className="lbl" style={{ width: 120 }}>{t('ad_used')} max<input className="input" type="number" min={1} value={c.usage_cap} onChange={(e) => setC({ ...c, usage_cap: e.target.value })} /></label></div>
+          <div className="acts"><button type="button" className="btn btn-outline" onClick={() => setDlg(null)}>{t('cancel')}</button><button className="btn btn-ink">{t('save')}</button></div>
+        </form></Dialog>}
+    </>
+  );
+}
+
+// ───────────────────────────── Role templates (FR-ROLE-05)
+function RoleTemplates() {
+  const { t, pick, fail, toast } = useApp();
+  const [tpls, load] = useAdm<{ key: string; name_ar: string; name_en: string; is_owner: boolean; modules: string[] }[]>('/admin/role-templates');
+  const [mods] = useAdm<Mod[]>('/admin/modules');
+  const [sel, setSel] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string[]>([]);
+  const cur = tpls?.find((x) => x.key === (sel ?? tpls?.find((y) => !y.is_owner)?.key));
+  useEffect(() => { if (cur) setDraft(cur.modules); }, [cur?.key, tpls]);
+  if (!tpls || !mods || !cur) return null;
+  const clinicMods = mods.filter((m) => m.audience === 'clinic');
+  return (
+    <>
+      <PageTop title={t('ad_roles')} sub={t('ad_rolesHint')} />
+      <div className="grid">
+        <section className="card c4 stack" style={{ alignSelf: 'start' }}>{tpls.filter((x) => !x.is_owner).map((x) => (
+          <button key={x.key} className={`qi ${x.key === cur.key ? 'on' : ''}`} onClick={() => setSel(x.key)}><span className="grow" style={{ textAlign: 'start' }}>{pick(x)}</span><span className="caption muted num">{x.modules.length}</span></button>
+        ))}</section>
+        <section className="card c8 stack">
+          <h2 className="card-t">{pick(cur)}</h2>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>{clinicMods.map((m) => (
+            <label key={m.code} className={`chip ${draft.includes(m.code) ? 'chip-blue' : ''}`} style={{ cursor: 'pointer' }}>
+              <input type="checkbox" style={{ marginInlineEnd: 4 }} checked={draft.includes(m.code)} onChange={() => setDraft(draft.includes(m.code) ? draft.filter((c) => c !== m.code) : [...draft, m.code])} />{pick(m)}</label>
+          ))}</div>
+          <button className="btn btn-ink" style={{ alignSelf: 'flex-start' }} onClick={async () => { try { await adm(`/admin/role-templates/${cur.key}`, { method: 'PUT', body: { modules: draft } }); toast(t('saved')); load(); } catch (x) { fail(x); } }}>{t('save')}</button>
+        </section>
+      </div>
+    </>
+  );
+}
+
+// ───────────────────────────── Module catalog (FR-PKG-01..03), read-only here
+function Modules() {
+  const { t, pick } = useApp();
+  const [mods] = useAdm<Mod[]>('/admin/modules');
+  return (
+    <>
+      <PageTop title={t('ad_modules')} sub={mods ? String(mods.length) : undefined} />
+      <section className="card stack"><table className="tbl">
+        <thead><tr><th>{t('ad_code')}</th><th>{t('name')}</th><th>{t('ad_domain')}</th><th>{t('ad_kind')}</th><th>{t('ad_status')}</th><th>{t('ad_requires')}</th></tr></thead>
+        <tbody>{(mods ?? []).map((m) => <tr key={m.code}><td className="ltr small"><b>{m.code}</b></td><td>{pick(m)}{m.audience === 'partner' && <span className="chip" style={{ marginInlineStart: 6 }}>{t('aud_partner')}</span>}</td>
+          <td className="small">{m.domain}</td><td className="small">{m.kind}</td><td><span className={`chip ${m.status === 'NEW' ? 'chip-blue' : m.status === 'BETA' ? 'chip-warning' : ''}`}>{m.status}</span></td>
+          <td className="ltr small muted">{m.requires.join(', ') || '—'}</td></tr>)}</tbody>
+      </table></section>
+    </>
+  );
+}
+
+function Leads() {
+  const { t, locale } = useApp();
+  const [rows] = useAdm<{ id: string; kind: string; name: string; clinic: string | null; mobile: string | null; email: string | null; country: string | null; message: string | null; created_at: string }[]>('/admin/leads');
+  return (
+    <>
+      <PageTop title={t('ad_leads')} />
+      <section className="card stack">{rows?.length === 0 ? <div className="empty muted">{t('ad_noLeads')}</div> : (
+        <table className="tbl"><thead><tr><th>{t('date')}</th><th>{t('name')}</th><th>{t('ad_kind')}</th><th>{t('ad_country')}</th><th>{t('contact')}</th><th>{t('message')}</th></tr></thead>
+          <tbody>{(rows ?? []).map((r) => <tr key={r.id}><td className="small">{fmtDate(r.created_at, locale)}</td><td><b>{r.name}</b><div className="caption muted">{r.clinic}</div></td>
+            <td><span className="chip">{r.kind}</span></td><td>{r.country}</td><td className="small ltr">{[r.mobile, r.email].filter(Boolean).join(' · ')}</td><td className="small">{r.message}</td></tr>)}</tbody></table>
+      )}</section>
+    </>
+  );
+}
+
+
+
+// ───────────────────────────── Platform settings (FR-TRI-03)
+function PlatformSettings() {
+  const { t, fail, toast } = useApp();
+  const [v, load] = useAdm<{ trial_reminder_days: number[] }>('/admin/settings');
+  const [days, setDays] = useState('');
+  useEffect(() => { if (v) setDays((v.trial_reminder_days ?? []).join(', ')); }, [v]);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const list = days.split(/[\s,،]+/).filter(Boolean).map(Number);
+    try { await adm('/admin/settings', { method: 'PUT', body: { trial_reminder_days: list } }); toast(t('saved')); load(); } catch (x) { fail(x); }
+  }
+  return (
+    <>
+      <PageTop title={t('settings')} />
+      <form className="card stack" style={{ maxWidth: 560 }} onSubmit={save}>
+        <h2 className="card-t">{t('ad_trialReminders')}</h2>
+        <p className="caption muted" style={{ margin: 0 }}>{t('ad_trialRemindersHint')}</p>
+        <label className="lbl">{t('ad_daysBefore')}<input className="input num" dir="ltr" value={days} onChange={(e) => setDays(e.target.value)} placeholder="7, 3, 1" /></label>
+        <div className="acts"><button className="btn btn-ink">{t('save')}</button></div>
+      </form>
+    </>
+  );
+}

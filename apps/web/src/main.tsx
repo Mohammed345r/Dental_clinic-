@@ -6,6 +6,7 @@ import { AppProvider, useApp } from './app-context';
 import { Shell } from './Shell';
 import { LoginPage, ResetPasswordPage } from './pages/Login';
 import { AccountPage } from './pages/Account';
+import { AdminApp } from './pages/Admin';
 import { HomePage } from './pages/Home';
 import { PatientsPage } from './pages/Patients';
 import { UsersPage } from './pages/Users';
@@ -24,6 +25,8 @@ function Routed() {
   const { me } = useApp();
   const { pathname } = useLocation();
   // Patient-facing pages need no sign-in.
+  // The HOLOOL team's console has its own sign-in.
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
   if (/^\/(book|r|v|consent|reset)(\/|$)/.test(pathname)) {
     return (
       <Routes>

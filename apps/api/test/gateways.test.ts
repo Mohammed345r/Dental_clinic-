@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createHmac } from 'node:crypto';
-import { client, makeApp, signupClinic } from './helpers.js';
+import { client, makeApp, signupClinic, uniq } from './helpers.js';
 import { pool } from '../src/db/pool.js';
 import { withPlatform } from '../src/db/tx.js';
 import { config } from '../src/config.js';
@@ -75,17 +75,24 @@ describe('message gateways', () => {
     const t = await signupClinic(app, { package: 'pro' });
     const owner = client(app, t.token);
     const me = (await owner.get('/v1/clinic/me')).body;
-    const p = (await owner.post('/v1/clinic/patients', { first_name: 'Hoda', last_name: 'Samy', mobile: '+201077788899' })).body;
+    // A number of its own: visits left by earlier runs would otherwise claim the reply.
+    const mobile = `+2010${uniq().padStart(8, '0').slice(-8)}`;
+    const p = (await owner.post('/v1/clinic/patients', { first_name: 'Hoda', last_name: 'Samy', mobile })).body;
     await owner.put(`/v1/clinic/users/${me.user.id}/dentist-profile`, { license_number: 'EG-1', specialty: 'General', working_hours: {} });
     const proc = (await owner.get('/v1/clinic/procedures')).body[0];
     const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     const appt = await owner.post('/v1/clinic/schedule/appointments', { patient_id: p.id, dentist_id: me.user.id, chair: 1, starts_at: `${day}T10:00:00+02:00`, procedure_id: proc.id, minutes: 30 });
     expect(appt.status).toBe(201);
-    await processOutbox();
-    const ref = (await withPlatform((db) => db.query(`SELECT provider_ref FROM outbox WHERE appointment_id = $1 AND template = 'appt_confirmation'`, [appt.body.id]))).rows[0].provider_ref;
+    // Another test file's worker may hold the row for a moment (SKIP LOCKED): wait until it is sent.
+    let ref: string | null = null;
+    for (let i = 0; i < 50 && !ref; i++) {
+      await processOutbox();
+      ref = (await withPlatform((db) => db.query(`SELECT provider_ref FROM outbox WHERE appointment_id = $1 AND template = 'appt_confirmation' AND status = 'sent'`, [appt.body.id]))).rows[0]?.provider_ref ?? null;
+      if (!ref) await new Promise((r) => setTimeout(r, 50));
+    }
 
     const event = { entry: [{ changes: [{ value: {
-      messages: [{ from: '201077788899', type: 'text', text: { body: '1' } }],
+      messages: [{ from: mobile.slice(1), type: 'text', text: { body: '1' } }],
       statuses: [{ id: ref, status: 'read' }],
     } }] }] };
     const raw = JSON.stringify(event);

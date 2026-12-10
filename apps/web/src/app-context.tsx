@@ -10,6 +10,8 @@ export interface Me {
   branch: { id: string; name: string; timezone: string; chairs: number };
   branches: { id: string; name: string }[];
   modules: string[];
+  /** Set when a HOLOOL support agent works in the clinic with the owner's consent (FR-ACC-03). */
+  support: { userId: string; readOnly: boolean; until: string } | null;
 }
 
 interface Ctx {
@@ -76,7 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pick: (o) => (o ? (locale === 'ar' ? o.name_ar : o.name_en) ?? '' : ''),
     can: (m) => !!me?.modules.includes(m),
     money: (n) => fmtMoney(n, locale, me?.tenant.currency),
-    readOnly: me?.subscription.access === 'read_only',
+    readOnly: me?.subscription.access === 'read_only' || !!me?.support?.readOnly,
     setLocale: (l) => { setLocaleState(l); if (me) api('/clinic/me', { method: 'PATCH', body: { locale: l } }).catch(() => {}); },
     setBranch: (id) => { session.setBranch(id); reload(); },
     reload,

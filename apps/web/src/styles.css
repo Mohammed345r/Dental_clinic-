@@ -541,3 +541,13 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 16px; resize: ver
 .me-link { color: inherit; text-decoration: none; border-radius: var(--radius-sm); }
 .me-link:hover b { color: var(--primary); }
 .me-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.price-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 28px; }
+.price-grid > label { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.setup-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.setup-steps a { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.setup-steps a:hover { background: var(--surface-100); }
+.setup-steps a.done { color: var(--ink-muted); }
+.setup-steps a.done b { text-decoration: line-through; font-weight: 500; }
+.setup-steps .tick { width: 22px; height: 22px; flex: none; border-radius: var(--radius-full); border: 2px solid var(--line-strong); display: grid; place-items: center; }
+.setup-steps a.done .tick { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

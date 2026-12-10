@@ -3,7 +3,7 @@ import { api, session } from '../api';
 import { useApp } from '../app-context';
 import { PageTop } from '../Shell';
 
-interface Entry { id: number; at: string; actor_kind: string; action: string; entity: string; entity_id: string | null; reason: string | null }
+interface Entry { id: number; at: string; actor_kind: string; action: string; entity: string; entity_id: string | null; reason: string | null; via_support: string | null }
 
 /** FR-SEC-03: the owner searches and exports the audit log. */
 export function AuditPage() {
@@ -33,7 +33,7 @@ export function AuditPage() {
           <tbody>{rows.map((r) => (
             <tr key={r.id}>
               <td className="small ltr" style={{ whiteSpace: 'nowrap' }}>{fmt.format(new Date(r.at))}</td>
-              <td><span className="chip ltr">{r.action}</span> <span className="muted small">{r.actor_kind}</span></td>
+              <td><span className="chip ltr">{r.action}</span> <span className="muted small">{r.actor_kind}</span>{r.via_support && <> <span className="chip chip-warning">{t('viaSupport')}</span></>}</td>
               <td className="small muted">{r.reason}</td>
             </tr>
           ))}</tbody>

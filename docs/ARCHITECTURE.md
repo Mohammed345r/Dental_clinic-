@@ -86,9 +86,9 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 | Phase | Scope | FRD | Status |
 | --- | --- | --- | --- |
 | **0. Platform core** | Tenancy + RLS, module catalog, package builder, website sign-up and trial, subscription lifecycle, roles and module permissions, users and branches, limits and add-ons, audit, clinic app shell | 2, 3, 4, 13.4 (part), 13.5 (part) | **Done** |
-| 0.1 Hardening | Two-factor (SMS, TOTP), password reset, rate limits, support impersonation with consent, trial reminders and demo data (FR-TRI-01..03), payment gateways and tax invoices including ZATCA, outbox worker, Admin console UI | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | Next |
+| 0.1 Hardening | Two-factor (authenticator app, SMS or e-mail code), password reset, rate limits, support access with the owner's consent, setup checklist, demo data and trial reminders (FR-TRI-01..03), payment gateways (Stripe, Moyasar, Paymob), WhatsApp Cloud / Infobip / Unifonic / SendGrid with delivery receipts, Admin console UI (§14) | FR-SEC-01, FR-ACC-03, 14.5, FR-WEB-04 | **Done** (tax e-invoicing, ETA and ZATCA, moves to phase 4) |
 | **1. Clinical core** | Scheduling, patient file and medical history, odontogram, treatment plans, billing, e-prescribing with safety checks, e-consent | 5.1, 5.5, 7.1, 11.1, 12.1, 13.1 | **Done: API and clinic screens** (§11) |
-| 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** (message providers pending) |
+| 1.1 Clinical follow-ups | Reminders and online booking (§12); schedule week and list views with drag to move; patient wallet; inventory with bills of materials, deducted when a procedure is done (FR-ODO-05); printed Rx and consent with QR verification (§13) | 5.1, 8.1–8.3, 12.3, 13.7 | **Done** |
 | 2. Imaging & AI | AI X-ray detection, cloud imaging, device bridge agent, offline capture and sync, AI scribe, perio by voice, referral letters | 5.2, 5.3, 5.6, 6.x, 13.2 | |
 | 3. Patient app | Booking, records, medications, wallet, family, referrals, privacy controls | 16.3–16.5, 17 | |
 | 4. Revenue & operations | E-invoicing (ETA, ZATCA), claim rails (Nphies), insurance automation, inventory, lab cases, commission, true cost | 11, 12 | |
@@ -130,3 +130,36 @@ Outgoing messages are written to `outbox` in the same transaction as the change 
 * **Patient wallet (LOY-WALLET, FR-WAL-01..06).** Movements are append-only (`wallet_movements`); the balance is their sum. An overpayment goes to the wallet by itself. The wallet can pay only what is owed, never more. A refund held for approval reduces what is available; only the owner approves it, and a cash refund leaves the owner's open shift. The owner can adjust a balance with a reason.
 * **Inventory (OPS-INV, FR-INV-01..03, FR-ODO-05).** Stock is kept in batches with expiry, per branch, plus a central warehouse (`branch_id` null). Receiving creates a batch; transfers, use and write-offs take first-expiry-first. Each procedure has a bill of materials (`procedure_materials`); marking it done takes those materials from the branch. If stock runs out the procedure still completes and the shortage is recorded, then shown on the inventory page. Counts post the difference as an adjustment. Alerts list items under their reorder level and batches expiring within 30 days.
 * **Printed prescription and consent (FR-RX-06, FR-RX-08).** Signing gives the document a 10-character code (no I, L, O or U, so it reads well over the phone) and a SHA-256 fingerprint of what was signed. The print page (`/print/rx/:id`, `/print/consent/:id`) is an A5 sheet with the branch letterhead, the dentist's licence number and a QR to `/v/<code>`; the browser saves it as PDF, which keeps Arabic text correct. The public verify page shows the clinic, the dentist, the patient's first name and last initial and, for a prescription, the drugs; for a consent only who signed and when. If the stored record no longer matches its fingerprint, the page warns that the document changed. A signed prescription is sent to the patient on WhatsApp as a verify link. The patient signs a consent sent by link on `/consent/<token>`.
+
+## 14. Phase 0.1: hardening
+
+- **Sign-in (FR-SEC-01/02).** A password is followed by a code when the user turned on an authenticator
+  app (RFC 6238, `lib/totp.ts`; the step last used is kept so one code opens one session) or when the
+  owner requires two-factor for everyone; users without an app get the code by SMS, or by e-mail if
+  they have no mobile. Codes live in `auth_challenges` as hashes, five tries, ten minutes. Password
+  reset sends a one-time link and ends every session. Sessions time out after the clinic's idle limit.
+- **Rate limits.** Fixed windows in memory (`lib/rate-limit.ts`): sign-in and codes per account and per
+  IP, public booking per mobile, `/v1/public` and `/v1/hooks` per IP. One process for now; a shared store
+  (Redis) comes with a second API instance.
+- **Gateways.** `services/messaging.ts` sends WhatsApp through the Cloud API (approved templates
+  `<name>_ar|_en`), SMS through Unifonic for +966/+971 and Infobip elsewhere, e-mail through SendGrid. A
+  channel without keys prints to the console. `POST /v1/hooks/whatsapp` checks Meta's signature, takes
+  patient replies (1/2/3) and delivery receipts (`outbox.delivery`). `services/payments.ts` charges
+  through Stripe, Moyasar or Paymob by country; a 3-D Secure step returns `payment_action_required`.
+- **Support access (FR-ACC-03).** Support never holds clinic credentials. The owner grants access in
+  Settings for 1–72 hours, view-only by default. The admin opens a session (`POST
+  /v1/admin/tenants/:id/support-session`, with a reason) that is tied to that consent: it ends when the
+  consent ends or is revoked, a view-only session gets 403 `support_read_only` on any write, support
+  cannot change its own access or the owner's sign-in, and every change it makes is written to the audit
+  log with `via_support`. The clinic tab opens with `#support=<token>`, kept in `sessionStorage`, so the
+  owner's own sign-in in the same browser is untouched.
+- **Trial (FR-TRI-01..03).** `GET /clinic/setup` reports seven steps (branches, chairs, price list,
+  team, roles, reminder messages, first appointment), each done by doing it; the owner can hide the
+  card. Demo data (six patients and their visits, `is_demo`) loads and clears in one click and does not
+  count against the patient limit. The lifecycle job runs hourly; on each day set in the Admin console
+  (`platform_settings.trial_reminder_days`, default 7/3/1) the owner gets an e-mail with the checkout
+  link, once per day, and a missed day sends only the nearest reminder.
+- **Admin console** (`/admin`): clinics with MRR and actions (extend trial, change package, suspend,
+  open as support), package editor with the package rules, add-ons and coupons, role templates,
+  modules, leads, and platform settings.
+

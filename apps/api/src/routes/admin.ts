@@ -5,7 +5,8 @@ import { z } from 'zod';
 import type { Db } from '../db/pool.js';
 import { platform } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { signToken } from '../lib/tokens.js';
 import { LIMIT_KEYS, limitsSchema } from '../domain/limits.js';
 import { validatePackageModules } from '../domain/package-rules.js';
 import { loadCatalog } from '../services/access.js';
@@ -221,7 +222,9 @@ export async function adminRoutes(app: FastifyInstance) {
              + coalesce((SELECT sum(sa.quantity * CASE WHEN x->>'cycle' = 'yearly' THEN (x->>'amount')::numeric / 12 ELSE (x->>'amount')::numeric END)
                   FROM subscription_addons sa JOIN addons a ON a.id = sa.addon_id, jsonb_array_elements(a.prices) x
                  WHERE sa.tenant_id = t.id AND sa.is_active AND x->>'currency' = s.currency AND x->>'cycle' = s.billing_cycle), 0)
-           ELSE 0 END AS mrr
+           ELSE 0 END AS mrr,
+           (SELECT json_build_object('until', c.expires_at, 'scope', c.scope) FROM support_consents c
+             WHERE c.tenant_id = t.id AND c.revoked_at IS NULL AND c.expires_at > now() ORDER BY c.created_at DESC LIMIT 1) AS support
       FROM tenants t
       JOIN subscriptions s ON s.tenant_id = t.id
       JOIN package_versions pv ON pv.id = s.package_version_id
@@ -257,6 +260,31 @@ export async function adminRoutes(app: FastifyInstance) {
     await db.query('UPDATE subscriptions SET package_version_id = $2, pending_package_version_id = NULL, updated_at = now() WHERE tenant_id = $1', [id, pkg.version_id]);
     await audit(db, { tenantId: id, actorKind: 'platform', actorId: ctx.userId, action: 'subscription.change_package', entity: 'subscription', entityId: id, before, after: { package_version_id: pkg.version_id }, reason: b.reason });
     return { ok: true };
+  }));
+
+  // FR-ACC-03: support opens the clinic as its owner only inside a live consent; every step is logged as support.
+  app.post('/tenants/:id/support-session', platform({}, async (db, ctx, req) => {
+    const { id } = req.params as { id: string };
+    const b = reasonBody.parse(req.body);
+    const c = (await db.query(
+      `SELECT id, scope, expires_at FROM support_consents WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`, [id])).rows[0];
+    if (!c) throw forbidden('no_support_consent', 'The clinic owner has not given support access');
+    const owner = (await db.query('SELECT id FROM users WHERE tenant_id = $1 AND is_owner AND is_active ORDER BY created_at LIMIT 1', [id])).rows[0];
+    const sid = (await db.query(
+      `INSERT INTO sessions (tenant_id, user_id, kind, support_user_id, support_consent_id, expires_at) VALUES ($1, $2, 'tenant', $3, $4, $5) RETURNING id`,
+      [id, owner.id, ctx.userId, c.id, c.expires_at])).rows[0].id;
+    await audit(db, { tenantId: id, actorKind: 'platform', actorId: ctx.userId, action: 'support.session_open', entity: 'support_consent', entityId: c.id, after: { scope: c.scope }, reason: b.reason });
+    return { token: await signToken({ sid, sub: owner.id, kind: 'tenant', tid: id }), scope: c.scope, until: c.expires_at };
+  }));
+
+  // FR-TRI-03: days before the trial ends when the owner is reminded.
+  app.get('/settings', platform({}, async (db) => Object.fromEntries((await db.query('SELECT key, value FROM platform_settings')).rows.map((r) => [r.key, r.value]))));
+  app.put('/settings', platform({ role: 'admin' }, async (db, ctx, req) => {
+    const b = z.object({ trial_reminder_days: z.array(z.number().int().min(1).max(60)).max(5) }).parse(req.body);
+    const days = [...new Set(b.trial_reminder_days)].sort((x, y) => y - x);
+    await db.query(`INSERT INTO platform_settings VALUES ('trial_reminder_days', $1) ON CONFLICT (key) DO UPDATE SET value = $1`, [JSON.stringify(days)]);
+    await audit(db, { tenantId: null, actorKind: 'platform', actorId: ctx.userId, action: 'platform.settings', entity: 'platform_settings', after: { trial_reminder_days: days } });
+    return { trial_reminder_days: days };
   }));
 
   // Phase 2/3 prediction models: Admin-enabled per tenant.

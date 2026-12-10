@@ -44,6 +44,18 @@ const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
     ar: (p) => `أهلًا ${s(p.name)}، عيادة ${s(p.clinic)} جاهزة على HOLOOL Dental.`,
     en: (p) => `Welcome ${s(p.name)}, ${s(p.clinic)} is ready on HOLOOL Dental.`,
   },
+  trial_ending: {
+    ar: (p) => `أهلًا ${s(p.name)}، الفترة التجريبية لعيادة ${s(p.clinic)} بتخلص بعد ${s(p.days)} ${Number(p.days) === 1 ? 'يوم' : 'أيام'}. اشترك دلوقتي عشان الشغل ما يقفش: ${s(p.link)}`,
+    en: (p) => `Hi ${s(p.name)}, the trial for ${s(p.clinic)} ends in ${s(p.days)} day${Number(p.days) === 1 ? '' : 's'}. Subscribe now to keep working without a break: ${s(p.link)}`,
+  },
+  subscription_past_due: {
+    ar: (p) => `اشتراك ${s(p.clinic)} متأخر في الدفع. ادفع قبل ما الحساب يتوقف: ${s(p.link)}`,
+    en: (p) => `The subscription for ${s(p.clinic)} is past due. Pay before the account is suspended: ${s(p.link)}`,
+  },
+  subscription_suspended: {
+    ar: (p) => `حساب ${s(p.clinic)} اتوقف لعدم الدفع. بياناتك محفوظة، ادفع عشان ترجع تشتغل: ${s(p.link)}`,
+    en: (p) => `${s(p.clinic)} is suspended for non-payment. Your data is kept; pay to get back to work: ${s(p.link)}`,
+  },
   staff_invite: {
     ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
     en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,

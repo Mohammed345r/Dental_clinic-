@@ -3,6 +3,7 @@ import type { Db } from '../db/pool.js';
 import { withPlatform, withTenant } from '../db/tx.js';
 import { forbidden, unauthorized } from '../lib/errors.js';
 import { verifyToken } from '../lib/tokens.js';
+import { requestContext } from '../lib/request-context.js';
 import { tenantEntitlements, userAccess, type Entitlements, type UserAccess } from '../services/access.js';
 
 export interface ClinicCtx extends UserAccess {
@@ -10,6 +11,8 @@ export interface ClinicCtx extends UserAccess {
   userId: string;
   sessionId: string;
   ent: Entitlements;
+  /** Set when HOLOOL support works in the clinic under the owner's consent (FR-ACC-03). */
+  support: { userId: string; readOnly: boolean; until: string } | null;
 }
 export interface PlatformCtx { userId: string; role: 'admin' | 'support'; sessionId: string }
 
@@ -36,10 +39,20 @@ export function clinic<T>(
 
     return withTenant(tenantId, async (db) => {
       const s = (await db.query(
-        `SELECT s.id, s.last_seen_at, u.is_active, u.is_owner, t.session_timeout_min
+        `SELECT s.id, s.last_seen_at, s.support_user_id, s.expires_at, u.is_active, u.is_owner, t.session_timeout_min,
+                c.scope AS support_scope, (c.revoked_at IS NOT NULL OR c.expires_at <= now()) AS consent_over
            FROM sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
+           LEFT JOIN support_consents c ON c.id = s.support_consent_id
           WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL`, [claims.sid, claims.sub])).rows[0];
       if (!s || !s.is_active) throw unauthorized('Session ended');
+      // FR-ACC-03: a support session ends with the consent, whichever comes first.
+      if (s.support_user_id && (s.consent_over || (s.expires_at && new Date(s.expires_at) <= new Date()))) {
+        await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [s.id]);
+        throw unauthorized('Support access ended');
+      }
+      if (s.support_user_id && s.support_scope !== 'full' && !READ_METHODS.has(req.method)) {
+        throw forbidden('support_read_only', 'Support can only look: the owner gave read-only access');
+      }
       // FR-SEC-02 inactivity timeout
       if (Date.now() - new Date(s.last_seen_at).getTime() > s.session_timeout_min * 60_000) {
         await db.query('UPDATE sessions SET revoked_at = now() WHERE id = $1', [s.id]);
@@ -68,7 +81,9 @@ export function clinic<T>(
             : forbidden('module_not_granted', 'Your role does not include this module', { modules: missing });
         }
       }
-      return handler(db, { ...ua, tenantId, userId: claims.sub, sessionId: s.id, ent }, req, reply);
+      const support = s.support_user_id ? { userId: s.support_user_id, readOnly: s.support_scope !== 'full', until: new Date(s.expires_at).toISOString() } : null;
+      return requestContext.run({ viaSupport: s.support_user_id ?? null },
+        () => handler(db, { ...ua, tenantId, userId: claims.sub, sessionId: s.id, ent, support }, req, reply));
     });
   };
 }

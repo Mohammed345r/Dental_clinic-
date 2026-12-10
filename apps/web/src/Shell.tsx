@@ -72,6 +72,11 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main className="main">
+        {me.support && (
+          <div className="banner warning" role="status"><Icon name="support" />
+            <span className="grow">{t(me.support.readOnly ? 'supportBannerRead' : 'supportBannerFull')} <b>{fmtDate(me.support.until, locale)} {new Date(me.support.until).toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</b></span>
+          </div>
+        )}
         <SubscriptionBanner />
         {children}
       </main>

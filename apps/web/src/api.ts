@@ -2,12 +2,22 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: any) { super(message); }
 }
 
-let token: string | null = localStorage.getItem('holool.token');
+// FR-ACC-03: the admin console opens a support session in its own tab with #support=<token>.
+// It lives in this tab only (sessionStorage), so the owner's own sign-in on this browser is untouched.
+const hash = new URLSearchParams(location.hash.slice(1)).get('support');
+if (hash) { sessionStorage.setItem('holool.support', hash); history.replaceState(null, '', location.pathname + location.search); }
+const supportTab = !!sessionStorage.getItem('holool.support');
+let token: string | null = supportTab ? sessionStorage.getItem('holool.support') : localStorage.getItem('holool.token');
 let branchId: string | null = localStorage.getItem('holool.branch');
 
 export const session = {
   get token() { return token; },
-  setToken(t: string | null) { token = t; t ? localStorage.setItem('holool.token', t) : localStorage.removeItem('holool.token'); },
+  get support() { return supportTab; },
+  setToken(t: string | null) {
+    token = t;
+    const store = supportTab ? sessionStorage : localStorage, key = supportTab ? 'holool.support' : 'holool.token';
+    t ? store.setItem(key, t) : store.removeItem(key);
+  },
   get branch() { return branchId; },
   setBranch(b: string | null) { branchId = b; b ? localStorage.setItem('holool.branch', b) : localStorage.removeItem('holool.branch'); },
 };

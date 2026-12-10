@@ -3,6 +3,8 @@ import { api } from '../api';
 import { useApp } from '../app-context';
 import { PageTop } from '../Shell';
 import { Icon } from '../icons';
+import { fmtDate } from '../i18n';
+import { Link } from 'react-router-dom';
 
 const HOUR_CHOICES = [72, 48, 24, 12, 6, 3, 2, 1];
 const SLOT_CHOICES = [5, 10, 15, 20, 30, 60];
@@ -18,13 +20,21 @@ interface Booking {
 /** Owner settings: reminder timing (FR-REM-01) and online booking for the current branch (FR-BOOK-02). */
 export function SettingsPage() {
   const { t, me } = useApp();
+  // The setup checklist links to a card here (#prices, #branches, #reminders).
+  useEffect(() => {
+    if (!location.hash) return;
+    const h = setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    return () => clearTimeout(h);
+  }, []);
   return (
     <>
       <PageTop title={t('settings')} sub={me!.branch.name} />
       <div className="grid">
         <RemindersCard />
         <OnlineBookingCard key={me!.branch.id} />
+        <PriceListCard key={`p${me!.branch.id}`} />
         <SecurityCard />
+        <SupportCard />
         <BranchesCard />
       </div>
     </>
@@ -44,7 +54,7 @@ function RemindersCard() {
   };
   const off = readOnly || !can('ENG-REM');
   return (
-    <section className="card c5 stack" aria-labelledby="rem-t">
+    <section className="card c5 stack" id="reminders" aria-labelledby="rem-t">
       <div className="row"><div className="it"><Icon name="notifications" /></div><h2 id="rem-t" className="card-t grow">{t('reminders')}</h2></div>
       {!can('ENG-REM') && <div className="banner warning">{t('remindersNotInPackage')}</div>}
       <p className="muted small">{t('remindersLead')}</p>
@@ -174,7 +184,7 @@ function BranchesCard() {
     } catch (x) { fail(x); }
   }
   return (
-    <section className="card c12 stack" aria-labelledby="br-t">
+    <section className="card c12 stack" id="branches" aria-labelledby="br-t">
       <h2 className="card-t" id="br-t">{t('branchesTitle')}</h2>
       <p className="caption muted">{t('branchesHint')}</p>
       <div className="rows">{list.map((b) => edit?.id === b.id ? (
@@ -203,6 +213,96 @@ function BranchesCard() {
 }
 
 /** FR-SEC-01/02: the owner can require a second factor for everyone, and sets the inactivity sign-out. */
+/** FR-ACC-03: the owner lets HOLOOL support in for a few hours, read-only unless they say otherwise. */
+function SupportCard() {
+  const { t, fail, toast, me, locale } = useApp();
+  type View = { active: { scope: 'read' | 'full'; expires_at: string } | null; sessions: { at: string; reason: string; agent: string | null }[]; changes: number };
+  const [v, setV] = useState<View | null>(null);
+  const [hours, setHours] = useState(4);
+  const [scope, setScope] = useState<'read' | 'full'>('read');
+  const load = () => api<View>('/clinic/support-consent').then(setV).catch(fail);
+  useEffect(() => { load(); }, []);
+  if (!v) return null;
+  const inSupport = !!me?.support;
+  const when = (d: string) => `${fmtDate(d, locale)} ${new Date(d).toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  async function grant() {
+    try { await api('/clinic/support-consent', { method: 'POST', body: { hours, scope } }); toast(t('supportGranted')); load(); } catch (x) { fail(x); }
+  }
+  async function revoke() {
+    try { await api('/clinic/support-consent', { method: 'DELETE' }); toast(t('supportRevoked')); load(); } catch (x) { fail(x); }
+  }
+  return (
+    <section className="card c12 stack" aria-labelledby="sup-t">
+      <h2 className="card-t" id="sup-t">{t('supportTitle')}</h2>
+      <p className="caption muted" style={{ margin: 0 }}>{t('supportHint')}</p>
+      {v.active ? (
+        <div className="banner info" role="status"><Icon name="support" />
+          <span className="grow">{t(v.active.scope === 'full' ? 'supportActiveFull' : 'supportActiveRead')} <b>{when(v.active.expires_at)}</b></span>
+          {!inSupport && <button className="btn btn-sm btn-outline" onClick={revoke}>{t('supportRevoke')}</button>}
+        </div>
+      ) : !inSupport && (
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label className="lbl" style={{ width: 160 }}>{t('supportFor')}
+            <select className="input" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+              {[1, 4, 24, 72].map((h) => <option key={h} value={h}>{h} {t('hoursUnit')}</option>)}
+            </select>
+          </label>
+          <div className="seg" role="radiogroup" aria-label={t('supportScope')}>
+            {(['read', 'full'] as const).map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={scope === k} className={scope === k ? 'on' : ''} onClick={() => setScope(k)}>{t(k === 'read' ? 'supportRead' : 'supportFull')}</button>
+            ))}
+          </div>
+          <button className="btn btn-primary" onClick={grant}>{t('supportGrant')}</button>
+        </div>
+      )}
+      {v.sessions.length > 0 && (
+        <table className="tbl">
+          <thead><tr><th>{t('supportWhen')}</th><th>{t('supportAgent')}</th><th>{t('supportReason')}</th></tr></thead>
+          <tbody>{v.sessions.map((x, i) => <tr key={i}><td className="num">{when(x.at)}</td><td>{x.agent ?? '—'}</td><td>{x.reason}</td></tr>)}</tbody>
+        </table>
+      )}
+      {v.changes > 0 && <Link className="caption" to="/audit">{t('supportChanges')} <b className="num">{v.changes}</b></Link>}
+    </section>
+  );
+}
+
+/** The branch price list (FR-TRI-01 step); a price change applies to new charges only. */
+function PriceListCard() {
+  const { t, fail, toast, pick, readOnly, money } = useApp();
+  type Proc = { id: string; code: string; name_ar: string; name_en: string; category: string; price: number | null };
+  const [list, setList] = useState<Proc[]>([]);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  useEffect(() => { api<Proc[]>('/clinic/procedures').then(setList).catch(fail); }, []);
+  async function save(p: Proc) {
+    const v = draft[p.id];
+    if (v === undefined || v === '' || Number(v) === p.price) return;
+    try {
+      await api(`/clinic/procedures/${p.id}/price`, { method: 'PUT', body: { price: Number(v) } });
+      setList((l) => l.map((x) => x.id === p.id ? { ...x, price: Number(v) } : x));
+      toast(`${pick(p)} · ${money(Number(v))}`);
+    } catch (x) { fail(x); }
+  }
+  const unpriced = list.filter((p) => p.price === null).length;
+  return (
+    <section className="card c12 stack" id="prices" aria-labelledby="pl-t">
+      <div className="row"><div className="it"><Icon name="payments" /></div><h2 id="pl-t" className="card-t grow">{t('priceList')}</h2>
+        {unpriced > 0 && <span className="chip chip-warning">{t('unpriced')} <span className="num">{unpriced}</span></span>}</div>
+      <p className="caption muted" style={{ margin: 0 }}>{t('priceListHint')}</p>
+      <div className="price-grid">
+        {list.map((p) => (
+          <label key={p.id} className="row" style={{ gap: 8 }}>
+            <span className="grow"><b className="small">{pick(p)}</b><span className="caption muted" style={{ display: 'block' }}>{t(`cat_${p.category}` as never)} · <span className="ltr">{p.code}</span></span></span>
+            <input className="input num" style={{ width: 110 }} type="number" min={0} step="0.5" inputMode="decimal" disabled={readOnly}
+              aria-label={`${t('price')} ${pick(p)}`} placeholder="—"
+              value={draft[p.id] ?? (p.price ?? '')} onChange={(e) => setDraft({ ...draft, [p.id]: e.target.value })} onBlur={() => save(p)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function SecurityCard() {
   const { t, fail, toast, readOnly } = useApp();
   const [s, setS] = useState<{ require_2fa: boolean; session_timeout_min: number; staff: { total: number; with_app: number; with_mobile: number } } | null>(null);

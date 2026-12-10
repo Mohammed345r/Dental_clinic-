@@ -54,6 +54,11 @@ async function roleWithModules(db: Db, id: string) {
      WHERE r.id = $1 GROUP BY r.id`, [id])).rows[0];
 }
 
+const DEMO_PATIENTS: [string, string, string, string][] = [
+  ['منى', 'عبد الحميد', '1988-04-12', 'F'], ['كريم', 'السيد', '1975-09-30', 'M'], ['سارة', 'منصور', '1996-01-21', 'F'],
+  ['أحمد', 'فؤاد', '1969-07-08', 'M'], ['ليلى', 'حسن', '2012-11-02', 'F'], ['يوسف', 'رمضان', '1990-03-17', 'M'],
+];
+
 export async function clinicRoutes(app: FastifyInstance) {
   // ── Session bootstrap for the web app: who am I, where am I, what can I open.
   app.get('/me', clinic({}, async (db, ctx) => {
@@ -68,6 +73,7 @@ export async function clinicRoutes(app: FastifyInstance) {
       branch: ctx.branches.find((b) => b.id === ctx.branchId),
       branches: ctx.branches.map(({ id, name }) => ({ id, name })),
       modules: [...ctx.modules].sort(),
+      support: ctx.support,
     };
   }));
 
@@ -411,7 +417,7 @@ export async function clinicRoutes(app: FastifyInstance) {
       format: z.enum(['json', 'csv']).default('json'),
     }).parse(req.query);
     const { rows } = await db.query(`
-      SELECT id, at, actor_kind, actor_id, action, entity, entity_id, before, after, reason FROM audit_log
+      SELECT id, at, actor_kind, actor_id, action, entity, entity_id, before, after, reason, via_support FROM audit_log
        WHERE tenant_id = $1 AND ($2::text IS NULL OR action LIKE $2 || '%') AND ($3::text IS NULL OR entity = $3)
          AND ($4::text IS NULL OR entity_id = $4) AND ($5::uuid IS NULL OR actor_id = $5)
          AND ($6::timestamptz IS NULL OR at >= $6) AND ($7::timestamptz IS NULL OR at <= $7)
@@ -424,14 +430,113 @@ export async function clinicRoutes(app: FastifyInstance) {
       r.before && JSON.stringify(r.before), r.after && JSON.stringify(r.after), r.reason].map(esc).join(','))].join('\n');
   }));
 
-  // FR-ACC-03: the owner gives platform support time-limited access.
+  // FR-ACC-03: the owner gives platform support time-limited access, read-only unless they say otherwise.
+  app.get('/support-consent', clinic({ ownerOnly: true }, async (db) => {
+    const active = (await db.query(
+      `SELECT id, scope, expires_at, created_at FROM support_consents WHERE revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`)).rows[0] ?? null;
+    const sessions = (await db.query(
+      `SELECT a.at, a.reason, p.name AS agent FROM audit_log a LEFT JOIN platform_users p ON p.id = a.actor_id
+        WHERE a.action = 'support.session_open' ORDER BY a.at DESC LIMIT 10`)).rows;
+    const changes = (await db.query(`SELECT count(*)::int AS n FROM audit_log WHERE via_support IS NOT NULL`)).rows[0].n;
+    return { active, sessions, changes };
+  }));
   app.post('/support-consent', clinic({ ownerOnly: true }, async (db, ctx, req, reply) => {
-    const { hours } = z.object({ hours: z.number().int().min(1).max(72) }).parse(req.body);
+    if (ctx.support) throw forbidden('support_cannot_grant', 'Support cannot extend its own access');
+    const { hours, scope } = z.object({ hours: z.number().int().min(1).max(72), scope: z.enum(['read', 'full']).default('read') }).parse(req.body);
+    await db.query('UPDATE support_consents SET revoked_at = now() WHERE revoked_at IS NULL');
     const row = (await db.query(
-      `INSERT INTO support_consents (tenant_id, granted_by, expires_at) VALUES ($1, $2, now() + make_interval(hours => $3)) RETURNING id, expires_at`,
-      [ctx.tenantId, ctx.userId, hours])).rows[0];
-    await audit(db, { ...actor(ctx), action: 'support.consent', entity: 'support_consent', entityId: row.id, after: { hours } });
+      `INSERT INTO support_consents (tenant_id, granted_by, expires_at, scope) VALUES ($1, $2, now() + make_interval(hours => $3), $4) RETURNING id, scope, expires_at`,
+      [ctx.tenantId, ctx.userId, hours, scope])).rows[0];
+    await audit(db, { ...actor(ctx), action: 'support.consent', entity: 'support_consent', entityId: row.id, after: { hours, scope } });
     reply.status(201);
     return row;
+  }));
+  app.delete('/support-consent', clinic({ ownerOnly: true }, async (db, ctx) => {
+    if (ctx.support) throw forbidden('support_cannot_grant', 'Support cannot change its own access');
+    const r = await db.query('UPDATE support_consents SET revoked_at = now() WHERE revoked_at IS NULL AND expires_at > now() RETURNING id');
+    await db.query('UPDATE sessions SET revoked_at = now() WHERE support_user_id IS NOT NULL AND revoked_at IS NULL');
+    if (r.rowCount) await audit(db, { ...actor(ctx), action: 'support.revoke', entity: 'support_consent', entityId: r.rows[0].id });
+    return { ok: true };
+  }));
+
+  // ── FR-TRI-01: the setup checklist a new clinic works through. Each step is done by doing it.
+  app.get('/setup', clinic({}, async (db, ctx) => {
+    const r = (await db.query(`
+      SELECT (SELECT bool_and(address IS NOT NULL AND phone IS NOT NULL) FROM branches WHERE tenant_id = $1 AND is_active) AS branches,
+             EXISTS (SELECT 1 FROM audit_log WHERE tenant_id = $1 AND action IN ('branch.create', 'branch.update')) AS chairs,
+             EXISTS (SELECT 1 FROM price_list WHERE tenant_id = $1 AND price > 0) AS price_list,
+             (SELECT count(*) FROM users WHERE tenant_id = $1 AND is_active) > 1 AS users,
+             EXISTS (SELECT 1 FROM audit_log WHERE tenant_id = $1 AND action IN ('role.create', 'role.update', 'role.clone', 'user.assignments')) AS roles,
+             EXISTS (SELECT 1 FROM audit_log WHERE tenant_id = $1 AND action = 'settings.reminders') AS templates,
+             EXISTS (SELECT 1 FROM appointments WHERE tenant_id = $1 AND NOT is_demo) AS first_appointment,
+             (SELECT setup_dismissed_at FROM tenants WHERE id = $1) AS dismissed_at,
+             (SELECT count(*) FROM patients WHERE tenant_id = $1 AND is_demo)::int AS demo_patients,
+             (SELECT state FROM subscriptions WHERE tenant_id = $1) AS state`, [ctx.tenantId])).rows[0];
+    const steps = (['branches', 'chairs', 'price_list', 'users', 'roles', 'templates', 'first_appointment'] as const)
+      .map((key) => ({ key, done: Boolean(r[key]) }));
+    return { steps, done: steps.filter((x) => x.done).length, dismissed: Boolean(r.dismissed_at), demo_patients: r.demo_patients, trial: r.state === 'trial' };
+  }));
+
+  app.post('/setup/dismiss', clinic({ ownerOnly: true }, async (db, ctx) => {
+    await db.query('UPDATE tenants SET setup_dismissed_at = now() WHERE id = $1', [ctx.tenantId]);
+    return { ok: true };
+  }));
+
+  // ── FR-TRI-02: optional demo data, cleared in one click. Demo patients do not count against limits.
+  app.post('/demo-data', clinic({ ownerOnly: true }, async (db, ctx) => {
+    if ((await db.query('SELECT 1 FROM patients WHERE tenant_id = $1 AND is_demo LIMIT 1', [ctx.tenantId])).rowCount) throw conflict('demo_loaded', 'Demo data is already loaded');
+    const br = (await db.query('SELECT id, timezone, chairs FROM branches WHERE tenant_id = $1 AND is_active ORDER BY created_at LIMIT 1', [ctx.tenantId])).rows[0];
+    if (!br) throw badRequest('no_branch', 'Add a branch first');
+    const dentist = (await db.query(
+      `SELECT u.id FROM users u LEFT JOIN dentist_profiles d ON d.user_id = u.id
+        WHERE u.tenant_id = $1 AND u.is_active ORDER BY (d.user_id IS NULL), u.is_owner DESC, u.created_at LIMIT 1`, [ctx.tenantId])).rows[0].id;
+    const procs = (await db.query(`SELECT id, category, default_minutes FROM procedures WHERE tenant_id = $1 AND is_active ORDER BY code LIMIT 6`, [ctx.tenantId])).rows;
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [ctx.tenantId]);
+    let n = (await db.query('SELECT count(*)::int AS n FROM patients WHERE tenant_id = $1', [ctx.tenantId])).rows[0].n;
+    let booked = 0;
+    for (const [i, d] of DEMO_PATIENTS.entries()) {
+      const p = (await db.query(
+        `INSERT INTO patients (tenant_id, record_no, first_name, last_name, mobile, birth_date, sex, locale, is_demo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'ar',true) RETURNING id`,
+        [ctx.tenantId, String(++n).padStart(6, '0'), d[0], d[1], null, d[2], d[3]])).rows[0];
+      await db.query('INSERT INTO patient_branches (tenant_id, patient_id, branch_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [ctx.tenantId, p.id, br.id]);
+      // Two visits a day for the next three days, in the branch's working morning.
+      const pr = procs[i % Math.max(procs.length, 1)];
+      const day = 1 + Math.floor(i / 2), hour = 10 + (i % 2) * 2;
+      await db.query('SAVEPOINT demo');
+      try {
+        await db.query(
+          `INSERT INTO appointments (tenant_id, branch_id, patient_id, dentist_id, chair, during, category, procedure_id, created_by, is_demo)
+           SELECT $1,$2,$3,$4,$5, tstzrange(s, s + make_interval(mins => $8)), $6, $7, $9, true
+             FROM (SELECT (date_trunc('day', now() AT TIME ZONE $10) + make_interval(days => $11, hours => $12)) AT TIME ZONE $10 AS s) x`,
+          [ctx.tenantId, br.id, p.id, dentist, 1 + (i % Math.max(br.chairs, 1)), pr?.category ?? 'checkup', pr?.id ?? null, pr?.default_minutes ?? 30, ctx.userId, br.timezone, day, hour]);
+        await db.query('RELEASE SAVEPOINT demo');
+        booked++;
+      } catch {
+        await db.query('ROLLBACK TO SAVEPOINT demo'); // the slot is taken; the patient still shows
+      }
+    }
+    await audit(db, { ...actor(ctx), action: 'demo.load', entity: 'tenant', entityId: ctx.tenantId, after: { patients: DEMO_PATIENTS.length, appointments: booked } });
+    return { patients: DEMO_PATIENTS.length, appointments: booked };
+  }));
+
+  app.delete('/demo-data', clinic({ ownerOnly: true }, async (db, ctx) => {
+    const ids = (await db.query('SELECT id FROM patients WHERE tenant_id = $1 AND is_demo', [ctx.tenantId])).rows.map((r) => r.id);
+    if (!ids.length) return { patients: 0 };
+    // Everything hanging off a demo patient goes with it; real records never point at demo patients.
+    for (const q of [
+      'DELETE FROM wallet_movements WHERE patient_id = ANY($1)',
+      'DELETE FROM chart_notes WHERE patient_id = ANY($1)',
+      'DELETE FROM consents WHERE patient_id = ANY($1)',
+      'DELETE FROM prescriptions WHERE patient_id = ANY($1)',
+      'DELETE FROM charges WHERE patient_id = ANY($1)',
+      'DELETE FROM invoices WHERE patient_id = ANY($1) AND original_invoice_id IS NOT NULL',
+      'DELETE FROM invoices WHERE patient_id = ANY($1)',
+      'DELETE FROM receipts WHERE patient_id = ANY($1)',
+      'DELETE FROM appointments WHERE patient_id = ANY($1)',
+    ]) await db.query(q, [ids]);
+    await db.query('DELETE FROM patients WHERE id = ANY($1)', [ids]);
+    await audit(db, { ...actor(ctx), action: 'demo.clear', entity: 'tenant', entityId: ctx.tenantId, after: { patients: ids.length } });
+    return { patients: ids.length };
   }));
 }

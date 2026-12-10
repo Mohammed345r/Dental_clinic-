@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Db } from '../db/pool.js';
 import { withPlatform } from '../db/tx.js';
 import { config } from '../config.js';
-import { badRequest, HttpError, unauthorized } from '../lib/errors.js';
+import { badRequest, forbidden, HttpError, unauthorized } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
 import { signToken } from '../lib/tokens.js';
 import { audit } from '../lib/audit.js';
@@ -202,6 +202,7 @@ export async function authRoutes(app: FastifyInstance) {
   }));
 
   app.post('/2fa/setup', clinic({}, async (db, ctx) => {
+    if (ctx.support) throw forbidden('support_cannot', 'Support cannot change the owner\'s sign-in');
     const u = (await db.query('SELECT email, mobile FROM users WHERE id = $1', [ctx.userId])).rows[0];
     const secret = newTotpSecret();
     const token = randomBytes(32).toString('base64url');
@@ -212,6 +213,7 @@ export async function authRoutes(app: FastifyInstance) {
   }));
 
   app.post('/2fa/enable', clinic({}, async (db, ctx, req) => {
+    if (ctx.support) throw forbidden('support_cannot', 'Support cannot change the owner\'s sign-in');
     const b = z.object({ enroll: z.string().min(20), code: z.string().min(6).max(8) }).parse(req.body);
     rateLimit(`totp-enable:${ctx.userId}`, 10, 15 * MIN);
     const ch = await withPlatform(async (pdb) => (await pdb.query(
@@ -227,6 +229,7 @@ export async function authRoutes(app: FastifyInstance) {
   }));
 
   app.post('/2fa/disable', clinic({}, async (db, ctx, req) => {
+    if (ctx.support) throw forbidden('support_cannot', 'Support cannot change the owner\'s sign-in');
     const b = z.object({ password: z.string().min(1) }).parse(req.body);
     rateLimit(`totp-disable:${ctx.userId}`, 5, 15 * MIN);
     const u = (await db.query('SELECT password_hash FROM users WHERE id = $1', [ctx.userId])).rows[0];
@@ -238,6 +241,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   // Change one's own password while signed in; other sessions of the user end.
   app.post('/password/change', clinic({}, async (db, ctx, req) => {
+    if (ctx.support) throw forbidden('support_cannot', 'Support cannot change the owner\'s sign-in');
     const b = z.object({ current: z.string().min(1), password }).parse(req.body);
     rateLimit(`pw-change:${ctx.userId}`, 5, 15 * MIN);
     const u = (await db.query('SELECT password_hash FROM users WHERE id = $1', [ctx.userId])).rows[0];

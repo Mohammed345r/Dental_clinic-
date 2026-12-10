@@ -118,6 +118,8 @@ export function HomePage() {
         {sched && <Link to="/schedule?book=1" className={`btn btn-ink ${readOnly ? 'disabled' : ''}`} aria-disabled={readOnly}><Icon name="plus" size="sm" />{t('newAppt')}</Link>}
       </header>
 
+      {m.user.is_owner && <SetupCard />}
+
       {refunds.length > 0 && (
         <section className="card stack" aria-label={t('refundsWaiting')}>
           <div className="row"><h3 className="card-t grow">{t('refundsWaiting')}</h3><span className="chip chip-warning">{refunds.length}</span></div>
@@ -280,5 +282,57 @@ export function HomePage() {
         )}
       </div>
     </>
+  );
+}
+
+type Setup = { steps: { key: string; done: boolean }[]; done: number; dismissed: boolean; demo_patients: number; trial: boolean };
+const STEP_LINK: Record<string, string> = {
+  branches: '/settings#branches', chairs: '/settings#branches', price_list: '/settings#prices', users: '/team',
+  roles: '/roles', templates: '/settings#reminders', first_appointment: '/schedule?book=1',
+};
+
+/** FR-TRI-01/02: what a new clinic still has to set up, and demo data to try things on. */
+function SetupCard() {
+  const { t, fail, toast, readOnly, me } = useApp();
+  const [s, setS] = useState<Setup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api<Setup>('/clinic/setup').then(setS).catch(fail);
+  useEffect(() => { load(); }, []);
+  if (!s || s.dismissed || (s.done === s.steps.length && !s.demo_patients)) return null;
+  const pct = Math.round((s.done / s.steps.length) * 100);
+  async function demo(load_: boolean) {
+    setBusy(true);
+    try {
+      const r = await api<{ patients: number; appointments?: number }>('/clinic/demo-data', { method: load_ ? 'POST' : 'DELETE' });
+      toast(load_ ? `${t('demoLoaded')} · ${r.patients}` : t('demoCleared'));
+      await load();
+    } catch (x) { fail(x); } finally { setBusy(false); }
+  }
+  async function dismiss() { try { await api('/clinic/setup/dismiss', { method: 'POST' }); setS({ ...s!, dismissed: true }); } catch (x) { fail(x); } }
+  return (
+    <section className="card stack" aria-labelledby="setup-t">
+      <div className="row" style={{ gap: 12 }}>
+        <div className="it"><Icon name="clinic" /></div>
+        <div className="grow"><h2 className="card-t" id="setup-t">{t('setupTitle')}</h2>
+          <span className="caption muted"><bdi dir="ltr" className="num">{s.done} / {s.steps.length}</bdi> · {t('setupHint')}</span></div>
+        {!me?.support && <button className="btn btn-sm" onClick={dismiss}>{t('setupHide')}</button>}
+      </div>
+      <div className="meter" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={t('setupTitle')}><i style={{ width: `${pct}%` }} /></div>
+      <div className="setup-steps">
+        {s.steps.map((x) => (
+          <Link key={x.key} to={STEP_LINK[x.key]} className={x.done ? 'done' : ''}>
+            <span className="tick" aria-hidden="true">{x.done && <Icon name="check" size="sm" />}</span>
+            <b className="small">{t(`setup_${x.key}` as Key)}</b>
+            <span className="sr-only">{x.done ? t('setupDone') : ''}</span>
+          </Link>
+        ))}
+      </div>
+      {(s.trial || s.demo_patients > 0) && (
+        <div className="banner info"><Icon name="patients" />
+          <span className="grow">{s.demo_patients ? <>{t('demoOn')} <b className="num">{s.demo_patients}</b></> : t('demoOffer')}</span>
+          <button className="btn btn-sm btn-outline" disabled={busy || readOnly} onClick={() => demo(!s.demo_patients)}>{t(s.demo_patients ? 'demoClear' : 'demoLoad')}</button>
+        </div>
+      )}
+    </section>
   );
 }
