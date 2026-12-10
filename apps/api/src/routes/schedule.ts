@@ -6,12 +6,13 @@ import { clinic, type ClinicCtx } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { linkPatientToBranch, visiblePatient } from '../services/patients.js';
+import { afterVisitMessages, cancelVisitMessages, scheduleVisitMessages, visitNotice } from '../services/outbox.js';
 
 const M = 'OPS-SCHED';
 const CATEGORIES = ['checkup', 'hygiene', 'restorative', 'endo', 'ortho', 'surgery', 'prosthetic', 'cosmetic', 'pediatric'] as const;
 
 /** Allowed status moves (FR-SCH-02). */
-const NEXT: Record<string, string[]> = {
+export const NEXT: Record<string, string[]> = {
   booked: ['confirmed', 'arrived', 'no_show', 'cancelled'],
   confirmed: ['arrived', 'no_show', 'cancelled'],
   arrived: ['in_chair', 'completed', 'cancelled'],
@@ -22,6 +23,7 @@ const NEXT: Record<string, string[]> = {
 const APPT_SELECT = `
   SELECT a.id, a.branch_id, a.patient_id, a.dentist_id, a.chair, lower(a.during) AS starts_at, upper(a.during) AS ends_at,
          a.category, a.procedure_id, a.note, a.status, a.cancel_reason, a.arrived_at, a.seated_at, a.source,
+         a.confirmed_via, a.reschedule_requested_at,
          p.first_name || ' ' || p.last_name AS patient_name, p.record_no, u.name AS dentist_name,
          pr.name_ar AS procedure_ar, pr.name_en AS procedure_en
     FROM appointments a
@@ -119,9 +121,9 @@ export async function scheduleRoutes(app: FastifyInstance) {
       [ctx.tenantId, ctx.branchId, b.patient_id, b.dentist_id, b.chair, b.starts_at, end,
        b.category ?? proc?.category ?? 'checkup', b.procedure_id ?? null, b.note ?? null, ctx.userId])).rows[0].id;
     await linkPatientToBranch(db, ctx.tenantId, b.patient_id, ctx.branchId);
+    if (ctx.ent.modules.has('ENG-REM')) await scheduleVisitMessages(db, id); // FR-REM-01
     const a = await loadAppt(db, ctx, id);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'appointment.book', entity: 'appointment', entityId: id, after: a });
-    // TODO(ENG-REM): queue the WhatsApp/SMS confirmation and reminders.
     reply.status(201);
     return a;
   }));
@@ -143,8 +145,14 @@ export async function scheduleRoutes(app: FastifyInstance) {
     if (b.dentist_id) await bookableDentist(db, ctx.branchId, dentist);
     if (b.chair) await assertChair(db, ctx.branchId, chair);
     await assertDentistAvailable(db, ctx.branchId, dentist, start, end);
-    await db.query('UPDATE appointments SET during = tstzrange($2,$3), dentist_id = $4, chair = $5, note = coalesce($6, note) WHERE id = $1',
-      [id, start, end, dentist, chair, b.note ?? null]);
+    await db.query(`UPDATE appointments SET during = tstzrange($2,$3), dentist_id = $4, chair = $5, note = coalesce($6, note),
+                            reschedule_requested_at = NULL, status = CASE WHEN $7 THEN 'booked' ELSE status END, confirmed_via = CASE WHEN $7 THEN NULL ELSE confirmed_via END
+                      WHERE id = $1`, [id, start, end, dentist, chair, b.note ?? null, start.getTime() !== new Date(before.starts_at).getTime()]);
+    // A new time is a new booking for the patient: fresh confirmation and reminders (FR-REM-01).
+    if (start.getTime() !== new Date(before.starts_at).getTime() && ctx.ent.modules.has('ENG-REM')) {
+      await cancelVisitMessages(db, id);
+      await scheduleVisitMessages(db, id);
+    }
     const after = await loadAppt(db, ctx, id);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'appointment.move', entity: 'appointment', entityId: id, before, after });
     return after;
@@ -158,16 +166,9 @@ export async function scheduleRoutes(app: FastifyInstance) {
       reason: z.string().min(2).max(300).optional(),
     }).parse(req.body);
     const before = await loadAppt(db, ctx, id);
-    if (!NEXT[before.status].includes(b.status)) throw conflict('invalid_transition', `Cannot go from ${before.status} to ${b.status}`);
-    if (b.status === 'cancelled' && !b.reason) throw badRequest('reason_required', 'A cancellation needs a reason');
-    await db.query(
-      `UPDATE appointments SET status = $2, cancel_reason = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancel_reason END,
-              arrived_at = CASE WHEN $2 = 'arrived' THEN now() ELSE arrived_at END,
-              seated_at = CASE WHEN $2 = 'in_chair' THEN now() ELSE seated_at END
-        WHERE id = $1`, [id, b.status, b.reason ?? null]);
+    await changeStatus(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, reminders: ctx.ent.modules.has('ENG-REM') },
+      before, b.status, b.reason, 'clinic');
     const after = await loadAppt(db, ctx, id);
-    await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: `appointment.${b.status}`, entity: 'appointment', entityId: id,
-      before: { status: before.status }, after: { status: b.status }, reason: b.reason });
     return after;
   }));
 
@@ -202,4 +203,28 @@ async function visiblePatientOrSameTenant(db: Db, ctx: ClinicCtx, patientId: str
     if (!p) throw notFound('Patient not found');
     return p;
   }
+}
+
+/**
+ * One status move, from the clinic or from the patient's reply (FR-SCH-02, FR-REM-02).
+ * Keeps the message queue in step: a cancelled or missed visit stops its reminders, a
+ * completed visit gets care instructions and a recall.
+ */
+export async function changeStatus(
+  db: Db, who: { tenantId: string; actorKind: 'user' | 'patient'; actorId: string | null; reminders: boolean },
+  before: { id: string; status: string }, status: string, reason: string | undefined, via: 'clinic' | 'reply' | 'link',
+) {
+  if (!NEXT[before.status]?.includes(status)) throw conflict('invalid_transition', `Cannot go from ${before.status} to ${status}`);
+  if (status === 'cancelled' && !reason) throw badRequest('reason_required', 'A cancellation needs a reason');
+  await db.query(
+    `UPDATE appointments SET status = $2, cancel_reason = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancel_reason END,
+            arrived_at = CASE WHEN $2 = 'arrived' THEN now() ELSE arrived_at END,
+            seated_at = CASE WHEN $2 = 'in_chair' THEN now() ELSE seated_at END,
+            confirmed_via = CASE WHEN $2 = 'confirmed' THEN $4 ELSE confirmed_via END
+      WHERE id = $1`, [before.id, status, reason ?? null, via]);
+  if (status === 'cancelled' || status === 'no_show') await cancelVisitMessages(db, before.id);
+  if (who.reminders && status === 'cancelled' && via === 'clinic') await visitNotice(db, before.id, 'appt_cancelled');
+  if (who.reminders && status === 'completed') await afterVisitMessages(db, before.id);
+  await audit(db, { tenantId: who.tenantId, actorKind: who.actorKind, actorId: who.actorId, action: `appointment.${status}`, entity: 'appointment', entityId: before.id,
+    before: { status: before.status }, after: { status, via }, reason });
 }

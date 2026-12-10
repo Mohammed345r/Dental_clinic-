@@ -1,0 +1,94 @@
+/**
+ * Message templates in Arabic and English (FR-REM-01) and the reading of patient replies
+ * (FR-REM-02). Templates are built in for now; clinic-edited templates come with the
+ * omnichannel inbox (LOY-INBOX, 16.1).
+ */
+export type Locale = 'ar' | 'en';
+type P = Record<string, unknown>;
+const s = (v: unknown) => (v == null ? '' : String(v));
+
+const T: Record<string, { ar: (p: P) => string; en: (p: P) => string }> = {
+  appt_confirmation: {
+    ar: (p) => `أهلًا ${s(p.first_name)}، موعدك في ${s(p.clinic)} (${s(p.branch)}) اتحجز يوم ${s(p.when)} مع ${s(p.dentist)}.\nللتأكيد ابعت 1، للإلغاء 2، لتغيير الميعاد 3.\n${s(p.link)}`,
+    en: (p) => `Hi ${s(p.first_name)}, your visit at ${s(p.clinic)} (${s(p.branch)}) is booked for ${s(p.when)} with ${s(p.dentist)}.\nReply 1 to confirm, 2 to cancel, 3 to change the time.\n${s(p.link)}`,
+  },
+  appt_reminder: {
+    ar: (p) => `تذكير: موعدك في ${s(p.clinic)} ${s(p.when)} مع ${s(p.dentist)}.\nللتأكيد ابعت 1، للإلغاء 2، لتغيير الميعاد 3.\n${s(p.link)}`,
+    en: (p) => `Reminder: your visit at ${s(p.clinic)} is ${s(p.when)} with ${s(p.dentist)}.\nReply 1 to confirm, 2 to cancel, 3 to change the time.\n${s(p.link)}`,
+  },
+  appt_cancelled: {
+    ar: (p) => `موعدك في ${s(p.clinic)} يوم ${s(p.when)} اتلغى. لو حابب تحجز تاني: ${s(p.book_link)}`,
+    en: (p) => `Your visit at ${s(p.clinic)} on ${s(p.when)} is cancelled. To book again: ${s(p.book_link)}`,
+  },
+  reschedule_ack: {
+    ar: (p) => `وصلنا طلبك، حد من ${s(p.clinic)} هيكلمك يحدد ميعاد جديد.`,
+    en: (p) => `Got it. Someone from ${s(p.clinic)} will call you to find a new time.`,
+  },
+  aftercare: {
+    ar: (p) => `${s(p.first_name)}، ألف سلامة. تعليمات بعد ${s(p.procedure)}:\n${s(p.care_ar)}`,
+    en: (p) => `${s(p.first_name)}, thank you for visiting. After your ${s(p.procedure)}:\n${s(p.care_en)}`,
+  },
+  recall: {
+    ar: (p) => `${s(p.first_name)}، فات ${s(p.months)} شهور على آخر ${s(p.procedure)} في ${s(p.clinic)}. احجز الكشف الدوري: ${s(p.book_link)}`,
+    en: (p) => `${s(p.first_name)}, it has been ${s(p.months)} months since your last ${s(p.procedure)} at ${s(p.clinic)}. Book your check-up: ${s(p.book_link)}`,
+  },
+  consent_link: {
+    ar: (p) => `من فضلك اقرا ووقّع الإقرار: ${s(p.link)}`,
+    en: (p) => `Please read and sign your consent form: ${s(p.link)}`,
+  },
+  welcome: {
+    ar: (p) => `أهلًا ${s(p.name)}، عيادة ${s(p.clinic)} جاهزة على HOLOOL Dental.`,
+    en: (p) => `Welcome ${s(p.name)}, ${s(p.clinic)} is ready on HOLOOL Dental.`,
+  },
+  staff_invite: {
+    ar: (p) => `أهلًا ${s(p.name)}، اتدعيت تنضم لفريق العيادة على HOLOOL Dental: ${s(p.link)}`,
+    en: (p) => `Hi ${s(p.name)}, you are invited to join your clinic team on HOLOOL Dental: ${s(p.link)}`,
+  },
+};
+
+export const TEMPLATES = Object.keys(T);
+
+export function render(template: string, payload: P, locale: Locale): string {
+  const t = T[template];
+  if (!t) return `[${template}] ${JSON.stringify(payload)}`;
+  return t[locale](payload).trim();
+}
+
+/** Care instructions by procedure category, sent after a completed visit. */
+export const AFTERCARE: Record<string, { ar: string; en: string }> = {
+  surgery: {
+    ar: 'اعضّ على الشاش نص ساعة. متمضمضش ولا تشرب بشفاطة 24 ساعة. كمادات تلج من بره أول يوم. لو النزيف زاد كلمنا.',
+    en: 'Bite on the gauze for 30 minutes. No rinsing or straws for 24 hours. Ice packs on the cheek on day one. Call us if bleeding increases.',
+  },
+  endo: {
+    ar: 'متاكلش على الناحية دي لحد ما البنج يروح، وابعد عن الأكل الناشف لحد الطربوش. شوية ألم يومين طبيعي.',
+    en: 'Do not chew on that side until the numbness wears off, and avoid hard food until the crown. Mild soreness for two days is normal.',
+  },
+  restorative: {
+    ar: 'استنى لحد ما البنج يروح قبل الأكل. حساسية بسيطة للسخن والساقع أيام قليلة طبيعية.',
+    en: 'Wait for the numbness to wear off before eating. Mild sensitivity to hot and cold for a few days is normal.',
+  },
+  hygiene: {
+    ar: 'ممكن اللثة تبقى حساسة يوم أو اتنين. استمر على الفرشاة مرتين والخيط مرة يوميًا.',
+    en: 'Gums may feel tender for a day or two. Keep brushing twice and flossing once a day.',
+  },
+  cosmetic: {
+    ar: 'ابعد عن القهوة والشاي والأكل الملون 48 ساعة.',
+    en: 'Avoid coffee, tea and coloured food for 48 hours.',
+  },
+};
+
+export type ReplyAction = 'confirm' | 'cancel' | 'reschedule';
+
+/** Reads "1 / 2 / 3" and the usual Arabic and English words. Unknown text returns null (left for a person). */
+export function parseReply(text: string): ReplyAction | null {
+  const t = text.trim().toLowerCase()
+    .replace(/[١]/g, '1').replace(/[٢]/g, '2').replace(/[٣]/g, '3')
+    .replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N} ]/gu, '').trim();
+  if (!t) return null;
+  if (/^1$/.test(t) || /^(yes|y|ok|confirm|confirmed)$/.test(t) || /^(نعم|ايوه|اه|تمام|اكيد|موافق|تاكيد|اكد|مؤكد|هاجي|جاي)( .*)?$/.test(t)) return 'confirm';
+  if (/^2$/.test(t) || /^(no|cancel)$/.test(t) || /^(الغاء|الغي|لا|مش هاجي|مش جاي)( .*)?$/.test(t)) return 'cancel';
+  if (/^3$/.test(t) || /^(reschedule|change|later)$/.test(t) || /^(تاجيل|اجل|غير|تغيير|ميعاد تاني|موعد تاني|معاد تاني)( .*)?$/.test(t)) return 'reschedule';
+  return null;
+}

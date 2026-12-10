@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { clinic } from '../http/guards.js';
 import { audit } from '../lib/audit.js';
 import { notFound } from '../lib/errors.js';
-import { assertWithinLimit } from '../services/usage.js';
+import { createPatient } from '../services/patients.js';
 
 const M = 'PLT-HIS';
 const patientBody = z.object({
@@ -40,14 +40,7 @@ export async function patientRoutes(app: FastifyInstance) {
 
   app.post('/', clinic({ module: M }, async (db, ctx, req, reply) => {
     const b = patientBody.parse(req.body);
-    await assertWithinLimit(db, ctx.tenantId, ctx.ent.limits, 'active_patients');
-    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [ctx.tenantId]);
-    const n = (await db.query('SELECT count(*)::int + 1 AS n FROM patients WHERE tenant_id = $1', [ctx.tenantId])).rows[0].n;
-    const row = (await db.query(
-      `INSERT INTO patients (tenant_id, record_no, first_name, last_name, mobile, birth_date, sex, locale)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [ctx.tenantId, String(n).padStart(6, '0'), b.first_name, b.last_name, b.mobile ?? null, b.birth_date ?? null, b.sex ?? null, b.locale])).rows[0];
-    await db.query('INSERT INTO patient_branches (patient_id, tenant_id, branch_id) VALUES ($1,$2,$3)', [row.id, ctx.tenantId, ctx.branchId]);
+    const row = await createPatient(db, ctx.tenantId, ctx.branchId, ctx.ent.limits, b);
     await audit(db, { tenantId: ctx.tenantId, actorKind: 'user', actorId: ctx.userId, action: 'patient.create', entity: 'patient', entityId: row.id, after: row });
     reply.status(201);
     return row;

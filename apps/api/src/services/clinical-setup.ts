@@ -6,9 +6,9 @@ export async function setupClinic(db: Db, tenantId: string, branchIds: string[],
   const factor = CURRENCY_FACTOR[currency] ?? 1;
   for (const p of PROCEDURES) {
     const id = (await db.query(
-      `INSERT INTO procedures (tenant_id, code, name_ar, name_en, category, chart_condition, per_surface, default_minutes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [tenantId, p.code, p.ar, p.en, p.category, p.chart ?? null, !!p.perSurface, p.minutes])).rows[0].id;
+      `INSERT INTO procedures (tenant_id, code, name_ar, name_en, category, chart_condition, per_surface, default_minutes, online_bookable, recall_months)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [tenantId, p.code, p.ar, p.en, p.category, p.chart ?? null, !!p.perSurface, p.minutes, !!p.online, p.recall ?? null])).rows[0].id;
     for (const b of branchIds) {
       await db.query('INSERT INTO price_list (tenant_id, branch_id, procedure_id, price) VALUES ($1,$2,$3,$4)',
         [tenantId, b, id, Math.round(p.egp * factor)]);

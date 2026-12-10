@@ -1,6 +1,8 @@
 import type { Db } from '../db/pool.js';
 import type { ClinicCtx } from '../http/guards.js';
 import { notFound } from '../lib/errors.js';
+import type { Limits } from '../domain/limits.js';
+import { assertWithinLimit } from './usage.js';
 
 /** Loads a patient the user may see (FR-USR-03), or 404. */
 export async function visiblePatient(db: Db, ctx: ClinicCtx, patientId: string) {
@@ -24,4 +26,19 @@ export function ageYears(birth: string | Date | null): number | null {
   let a = now.getFullYear() - b.getFullYear();
   if (now.getMonth() < b.getMonth() || (now.getMonth() === b.getMonth() && now.getDate() < b.getDate())) a--;
   return a;
+}
+
+/** New patient file with the next record number, visible in the branch it was opened in. */
+export async function createPatient(db: Db, tenantId: string, branchId: string, limits: Limits, f: {
+  first_name: string; last_name: string; mobile?: string | null; birth_date?: Date | null; sex?: string | null; locale: string;
+}) {
+  await assertWithinLimit(db, tenantId, limits, 'active_patients');
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
+  const n = (await db.query('SELECT count(*)::int + 1 AS n FROM patients WHERE tenant_id = $1', [tenantId])).rows[0].n;
+  const row = (await db.query(
+    `INSERT INTO patients (tenant_id, record_no, first_name, last_name, mobile, birth_date, sex, locale)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [tenantId, String(n).padStart(6, '0'), f.first_name, f.last_name, f.mobile ?? null, f.birth_date ?? null, f.sex ?? null, f.locale])).rows[0];
+  await linkPatientToBranch(db, tenantId, row.id, branchId);
+  return row;
 }

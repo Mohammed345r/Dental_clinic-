@@ -2,12 +2,14 @@
 
 export interface ProcedureSeed {
   code: string; en: string; ar: string; category: string; chart?: string; perSurface?: boolean; minutes: number; egp: number;
+  /** Patients may book it online (FR-BOOK-02). */ online?: boolean;
+  /** Send a recall this many months after it is done (FR-REM-01). */ recall?: number;
 }
 
 export const PROCEDURES: ProcedureSeed[] = [
-  { code: 'EXAM', en: 'Examination & consultation', ar: 'كشف واستشارة', category: 'checkup', minutes: 20, egp: 300 },
+  { code: 'EXAM', en: 'Examination & consultation', ar: 'كشف واستشارة', category: 'checkup', minutes: 20, egp: 300, online: true, recall: 6 },
   { code: 'XR-PA', en: 'Periapical X-ray', ar: 'أشعة صغيرة', category: 'checkup', minutes: 10, egp: 150 },
-  { code: 'SCALE', en: 'Scaling & polishing', ar: 'تنظيف جير وتلميع', category: 'hygiene', minutes: 45, egp: 800 },
+  { code: 'SCALE', en: 'Scaling & polishing', ar: 'تنظيف جير وتلميع', category: 'hygiene', minutes: 45, egp: 800, online: true, recall: 6 },
   { code: 'FIL-COMP', en: 'Composite filling', ar: 'حشو تجميلي', category: 'restorative', chart: 'filling', perSurface: true, minutes: 45, egp: 900 },
   { code: 'FIL-AMAL', en: 'Amalgam filling', ar: 'حشو أملجم', category: 'restorative', chart: 'filling', perSurface: true, minutes: 40, egp: 600 },
   { code: 'RCT-ANT', en: 'Root canal, anterior', ar: 'حشو عصب، سنة أمامية', category: 'endo', chart: 'root_canal', minutes: 60, egp: 1800 },
@@ -19,10 +21,10 @@ export const PROCEDURES: ProcedureSeed[] = [
   { code: 'EXT-SURG', en: 'Surgical extraction', ar: 'خلع جراحي', category: 'surgery', chart: 'missing', minutes: 60, egp: 2000 },
   { code: 'IMPL', en: 'Implant fixture', ar: 'زرعة', category: 'surgery', chart: 'implant', minutes: 90, egp: 15000 },
   { code: 'VENEER', en: 'Porcelain veneer', ar: 'فينير', category: 'cosmetic', chart: 'cosmetic', perSurface: true, minutes: 60, egp: 5000 },
-  { code: 'WHITEN', en: 'In-office whitening', ar: 'تبييض في العيادة', category: 'cosmetic', minutes: 60, egp: 3500 },
-  { code: 'ORTHO-CONS', en: 'Orthodontic consultation', ar: 'استشارة تقويم', category: 'ortho', minutes: 30, egp: 400 },
+  { code: 'WHITEN', en: 'In-office whitening', ar: 'تبييض في العيادة', category: 'cosmetic', minutes: 60, egp: 3500, online: true },
+  { code: 'ORTHO-CONS', en: 'Orthodontic consultation', ar: 'استشارة تقويم', category: 'ortho', minutes: 30, egp: 400, online: true },
   { code: 'ORTHO-FIX', en: 'Fixed braces (full case)', ar: 'تقويم ثابت (حالة كاملة)', category: 'ortho', minutes: 90, egp: 30000 },
-  { code: 'PED-FLUOR', en: 'Fluoride varnish', ar: 'فلورايد للأطفال', category: 'pediatric', minutes: 15, egp: 300 },
+  { code: 'PED-FLUOR', en: 'Fluoride varnish', ar: 'فلورايد للأطفال', category: 'pediatric', minutes: 15, egp: 300, online: true, recall: 6 },
 ];
 
 /** EGP list price → other currencies (starter only; the clinic sets its own price list). */

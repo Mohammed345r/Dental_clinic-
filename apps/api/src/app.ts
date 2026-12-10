@@ -13,6 +13,7 @@ import { scheduleRoutes } from './routes/schedule.js';
 import { planRoutes } from './routes/plans.js';
 import { billingRoutes } from './routes/billing.js';
 import { publicConsentRoutes, rxRoutes } from './routes/rx.js';
+import { bookingRoutes, engagementRoutes, hookRoutes, replyRoutes } from './routes/engagement.js';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false });
@@ -44,5 +45,9 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(billingRoutes, { prefix: '/v1/clinic' });
   await app.register(rxRoutes, { prefix: '/v1/clinic' });
   await app.register(publicConsentRoutes, { prefix: '/v1/public' });
+  await app.register(replyRoutes, { prefix: '/v1/public' });
+  await app.register(bookingRoutes, { prefix: '/v1/public' });
+  await app.register(hookRoutes, { prefix: '/v1/hooks' });
+  await app.register(engagementRoutes, { prefix: '/v1/clinic' });
   return app;
 }
