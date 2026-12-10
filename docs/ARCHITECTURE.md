@@ -93,10 +93,10 @@ Outgoing messages (welcome, staff invite, package change, past-due notice) are w
 | 5. Intelligence & prediction | KPIs, huddle, forecasts, no-show, group roll-up; prediction models in Phases 1, 2 and 3 | 9, 10 | |
 | 6. Partners & growth | Partner portal, lab design workflow, omnichannel inbox, coaching, marketplace, open API | 3.5, 15, 16.1–16.2, 12.4, 13.3 | |
 
-## 10. Decisions to confirm with the business team
+## 10. Business decisions
 
-1. **Pricing unit.** GTM-PRICE says "simple per-branch pricing". The seed treats package prices as per branch per cycle; the Admin's MRR column uses the same rule.
-2. **Trial end.** An unpaid trial goes to `past_due` (same 7-day grace period and banner), then `suspended`. The FRD's table does not say this explicitly.
-3. **Patient visibility across branches.** FR-USR-03 limits users to their branches' patients, while FR-TEN-03 shares one file across branches. Implemented: a patient appears in a branch once registered or seen there (`patient_branches`), and the file itself is shared.
+1. **Pricing unit.** *Decided:* a package has one price per clinic, whatever the number of branches. Branches beyond the package limit are bought as the `EXTRA-BRANCH` add-on. MRR is the package's monthly price plus its active add-ons.
+2. **Trial end.** *Decided:* an unpaid trial goes to `past_due` (same 7-day grace period and banner), then `suspended`. The FRD's table does not say this explicitly.
+3. **Patient visibility across branches.** *Decided:* a patient appears in a branch once registered or seen there (`patient_branches`), and the file itself is shared.
 4. **User-management module.** It is a module (`PLT-IAM`), so a Branch Manager can be granted it (FR-USR-01). Non-owners can assign roles only inside their own branches and never the owner role.
 5. **Data residency (NFR-05).** Plan: one deployment per country (EG, SA, AE) with the same code, and the tenant's country picks the region at sign-up. This is still to be decided with infrastructure.

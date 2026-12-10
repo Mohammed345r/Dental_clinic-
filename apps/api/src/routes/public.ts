@@ -77,7 +77,7 @@ export async function publicRoutes(app: FastifyInstance) {
           .find((p) => p.currency === b.currency && p.cycle === b.cycle);
         if (!price) throw badRequest('no_price', `No ${b.cycle} price in ${b.currency}`);
         const charge = await paymentProviderFor(b.country).charge({
-          amount: price.amount * b.branches, currency: b.currency, token: b.paymentToken, description: `${pkg.name_en} (${b.cycle})`,
+          amount: price.amount, /* one price per clinic; extra branches are add-ons */ currency: b.currency, token: b.paymentToken, description: `${pkg.name_en} (${b.cycle})`,
         });
         if (!charge.ok) throw badRequest('payment_failed', charge.message ?? 'Payment failed');
         // TODO(FR-WEB-04): tax invoice; ZATCA-compliant for KSA tenants.

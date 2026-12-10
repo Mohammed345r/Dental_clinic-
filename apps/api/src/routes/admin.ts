@@ -218,7 +218,9 @@ export async function adminRoutes(app: FastifyInstance) {
              (SELECT CASE WHEN x->>'cycle' = 'yearly' THEN (x->>'amount')::numeric / 12 ELSE (x->>'amount')::numeric END
                 FROM jsonb_array_elements(pv.prices) x
                WHERE x->>'currency' = s.currency AND x->>'cycle' = s.billing_cycle LIMIT 1)
-             * (SELECT count(*) FROM branches b WHERE b.tenant_id = t.id AND b.is_active)
+             + coalesce((SELECT sum(sa.quantity * CASE WHEN x->>'cycle' = 'yearly' THEN (x->>'amount')::numeric / 12 ELSE (x->>'amount')::numeric END)
+                  FROM subscription_addons sa JOIN addons a ON a.id = sa.addon_id, jsonb_array_elements(a.prices) x
+                 WHERE sa.tenant_id = t.id AND sa.is_active AND x->>'currency' = s.currency AND x->>'cycle' = s.billing_cycle), 0)
            ELSE 0 END AS mrr
       FROM tenants t
       JOIN subscriptions s ON s.tenant_id = t.id
