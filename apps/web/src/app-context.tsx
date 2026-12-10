@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError, session } from './api';
 import { fmtMoney, translate, type Key, type Locale } from './i18n';
+import { errorText } from './i18n-errors';
 
 export interface Me {
   user: { id: string; name: string; email: string | null; locale: Locale; is_owner: boolean };
@@ -81,7 +82,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     reload,
     signOut: () => { api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); session.setToken(null); session.setBranch(null); setMe(null); },
     toast,
-    fail: (e) => toast(e instanceof ApiError ? e.message : t('error'), true),
+    fail: (e) => toast(e instanceof ApiError ? errorText(e, locale) : t('error'), true),
   };
 
   if (loading) return null;

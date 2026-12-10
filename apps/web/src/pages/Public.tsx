@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useApp } from '../app-context';
 import { fmtMoney, fmtTime, minutesIn, ymdIn, type Key, type Locale } from '../i18n';
 import { Icon, LogoMark } from '../icons';
+import { errorText } from '../i18n-errors';
 
 interface Service { id: string; name_ar: string; name_en: string; category: string; default_minutes: number; price: string | number | null }
 interface Branch { id: string; name: string; city: string | null; timezone: string; horizon_days: number; deposit: { amount: number } | null; services: Service[]; dentists: { id: string; name: string; specialty: string | null }[] }
@@ -125,7 +126,7 @@ export function BookingPage() {
         ...f, mobile: f.mobile.replace(/[\s-]/g, ''), locale,
       } }));
     } catch (x) {
-      setErr(x instanceof ApiError ? x.message : t('error'));
+      setErr(x instanceof ApiError ? errorText(x, locale) : t('error'));
       if (x instanceof ApiError && x.code === 'slot_taken') setNonce((n) => n + 1); // someone took it: show what is still free
     } finally { setBusy(false); }
   };
@@ -247,7 +248,7 @@ export function VisitReplyPage() {
     try {
       setV(await api<Visit>(`/public/visits/${token}`, { method: 'POST', body: { action } }));
       setMsg(action === 'confirm' ? t('visitConfirmed') : action === 'cancel' ? t('visitCancelled') : t('rq_sent'));
-    } catch (x) { setErr(x instanceof ApiError ? x.message : t('error')); } finally { setBusy(false); }
+    } catch (x) { setErr(x instanceof ApiError ? errorText(x, locale) : t('error')); } finally { setBusy(false); }
   };
 
   if (missing) return <PublicFrame title="HOLOOL Dental"><div className="card empty"><p>{t('visitNotFound')}</p></div></PublicFrame>;

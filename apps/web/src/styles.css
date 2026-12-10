@@ -482,3 +482,18 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 16px; resize: ver
 .foot .p { font-size: 12px; line-height: 18px; color: var(--ink-muted); } .foot .p b { display: block; font-size: 20px; line-height: 26px; color: var(--ink); }
 .foot .btn { flex: 1; }
 .card.dark .muted { color: var(--on-ink-muted); }
+
+/* ───────── Schedule week view and drag-and-drop (FR-SCH-01) */
+.ap[data-movable] { cursor: grab; touch-action: none; }
+.ap.dragging { opacity: .45; }
+.tl-track.droppable { outline: 1px dashed var(--line-strong); outline-offset: -1px; }
+.wk { display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 8px; overflow-x: auto; }
+.wk-col { display: flex; flex-direction: column; gap: 6px; min-height: 320px; padding: 6px; border-radius: var(--radius-md); background: var(--surface-100); border: 1px solid transparent; }
+.wk-col.today { background: var(--brand); }
+.wk-col.sel { border-color: var(--line-strong); }
+.wk-col.over { border-color: var(--primary); border-style: dashed; }
+.tl-track.over { outline: 2px dashed var(--primary); outline-offset: -2px; }
+.wk-h { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px 8px; font-size: 13px; }
+.wk-h:focus-visible { outline: 2px solid var(--primary); border-radius: var(--radius-sm); }
+.wk-ap.ap { position: static; display: block; height: auto; padding: 6px 8px; }
+.wk-ap span.num { font-weight: 600; }

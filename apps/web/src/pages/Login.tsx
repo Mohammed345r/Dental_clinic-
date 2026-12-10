@@ -1,3 +1,4 @@
+import { errorText } from '../i18n-errors';
 import { useState, type FormEvent } from 'react';
 import { api, ApiError, session } from '../api';
 import { useApp } from '../app-context';
@@ -19,7 +20,7 @@ export function LoginPage() {
       session.setToken(r.token);
       await reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t('error'));
+      setErr(e instanceof ApiError ? errorText(e, locale) : t('error'));
     } finally { setBusy(false); }
   }
 

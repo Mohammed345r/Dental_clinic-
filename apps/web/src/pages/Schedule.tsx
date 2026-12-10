@@ -1,5 +1,5 @@
 /** Day view by chair or by dentist, booking, status moves and the waiting room (FR-SCH-01..03). */
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../app-context';
@@ -31,12 +31,16 @@ const TONE: Record<string, string> = {
 const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const toMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
 const addDays = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** The week starts on Saturday, as in Egypt and the Gulf. */
+const weekStart = (ymd: string) => { const wd = new Date(`${ymd}T12:00:00Z`).getUTCDay(); return addDays(ymd, -((wd + 1) % 7)); };
 
 export function SchedulePage() {
-  const { me, t, locale, fail, readOnly } = useApp();
+  const { me, t, locale, fail, readOnly, toast } = useApp();
   const tz = me!.branch.timezone;
   const [day, setDay] = useState(() => ymdIn(new Date(), tz));
   const [by, setBy] = useState<'chair' | 'dentist'>('dentist');
+  const [view, setView] = useState<'day' | 'week' | 'list'>('day');
+  const [drag, setDrag] = useState<{ id: string; grabMin: number } | null>(null);
   const [appts, setAppts] = useState<Appt[]>([]);
   const [queue, setQueue] = useState<Appt[]>([]);
   const [dentists, setDentists] = useState<Dentist[] | null>(null);
@@ -51,7 +55,8 @@ export function SchedulePage() {
 
   async function load() {
     try {
-      const from = zonedToUtc(day, '00:00', tz), to = zonedToUtc(addDays(day, 1), '00:00', tz);
+      const first = view === 'week' ? weekStart(day) : day;
+      const from = zonedToUtc(first, '00:00', tz), to = zonedToUtc(addDays(first, view === 'week' ? 7 : 1), '00:00', tz);
       const [a, q, d, c] = await Promise.all([
         api<Appt[]>(`/clinic/schedule/appointments?from=${from.toISOString()}&to=${to.toISOString()}`),
         api<Appt[]>('/clinic/schedule/queue'),
@@ -61,10 +66,11 @@ export function SchedulePage() {
       setAppts(a); setQueue(q); setDentists(d); setChairs(c);
     } catch (e) { fail(e); }
   }
-  useEffect(() => { load(); }, [day, me!.branch.id]);
+  useEffect(() => { load(); }, [day, view, me!.branch.id]);
   useEffect(() => { const h = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(h); }, []);
 
-  const visible = appts.filter((a) => a.status !== 'cancelled');
+  const all = appts.filter((a) => a.status !== 'cancelled');
+  const visible = view === 'week' ? all.filter((a) => ymdIn(new Date(a.starts_at), tz) === day) : all;
   const asks = visible.filter((a) => a.reschedule_requested_at && ['booked', 'confirmed'].includes(a.status));
   const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
   // Axis: 9:00–21:00 by default, stretched to fit the day's visits and working hours.
@@ -85,12 +91,33 @@ export function SchedulePage() {
     ? chairs.map((c) => ({ key: `c${c}`, title: `${t('chair')} ${c}`, sub: '', items: visible.filter((a) => a.chair === c), chair: c, dentist: undefined as Dentist | undefined }))
     : (dentists ?? []).map((d) => ({ key: d.id, title: d.name, sub: d.specialty ?? '', items: visible.filter((a) => a.dentist_id === d.id), chair: undefined, dentist: d }));
 
-  function clickTrack(e: React.MouseEvent<HTMLDivElement>, row: (typeof rows)[number]) {
-    if (readOnly || e.target !== e.currentTarget) return;
+  const movable = (a: Appt) => !readOnly && ['booked', 'confirmed'].includes(a.status);
+  async function move(a: Appt, startsAt: Date, target: { chair?: number; dentist_id?: string }) {
+    if (startsAt.getTime() === new Date(a.starts_at).getTime() && (target.chair ?? a.chair) === a.chair && (target.dentist_id ?? a.dentist_id) === a.dentist_id) return;
+    try {
+      await api(`/clinic/schedule/appointments/${a.id}`, { method: 'PATCH', body: { starts_at: startsAt.toISOString(), ...target } });
+      toast(`${t('moved')} · ${a.patient_name} → ${fmtTime(startsAt, locale, tz)}`);
+    } catch (e) { fail(e); }
+    load();
+  }
+  function trackMinute(e: { currentTarget: Element; clientX: number }) {
     const r = e.currentTarget.getBoundingClientRect();
     let x = (e.clientX - r.left) / r.width;
     if (document.documentElement.dir === 'rtl') x = 1 - x;
-    const m = Math.round((axisFrom + x * span) / 15) * 15;
+    return axisFrom + x * span;
+  }
+  // Pointer drag (mouse and touch): drop on a timeline row (new time, dentist or chair) or on a week day (same time).
+  const dragProps = usePointerDrag(movable, (a, grabMin, target, clientX) => {
+    if (target.dataset.drop === 'day') return move(a, zonedToUtc(target.dataset.day!, hm(minutesIn(a.starts_at, tz)), tz), {});
+    const row = rows.find((r) => r.key === target.dataset.key);
+    if (!row) return;
+    const m = Math.max(axisFrom, Math.round((trackMinute({ currentTarget: target, clientX }) - grabMin) / 15) * 15);
+    move(a, zonedToUtc(day, hm(m), tz), by === 'chair' ? { chair: row.chair } : { dentist_id: row.dentist!.id });
+  }, setDrag);
+
+  function clickTrack(e: React.MouseEvent<HTMLDivElement>, row: (typeof rows)[number]) {
+    if (readOnly || e.target !== e.currentTarget) return;
+    const m = Math.round(trackMinute(e) / 15) * 15;
     setBooking({ chair: row.chair, dentist_id: row.dentist?.id, time: hm(Math.min(m, axisTo - 15)) });
   }
 
@@ -121,19 +148,43 @@ export function SchedulePage() {
       )}
 
       <div className="grid">
-        <section className="card stack c8" style={{ gridColumn: 'span 9' }}>
+        <section className="card stack c8" style={{ gridColumn: view === 'week' ? 'span 12' : 'span 9' }}>
           <div className="hd-row">
             <h2 className="card-t">{fmtDate(`${day}T12:00:00Z`, locale)}</h2>
             <span className="chip chip-sky dot">{t('catCheckup')}</span>
             <span className="chip chip-mint dot">{t('catHygiene')}</span>
             <span className="chip chip-warning dot">{t('catSurgery')}</span>
             <span className="chip chip-violet dot">{t('catOrtho')}</span>
-            <div className="seg" style={{ marginInlineStart: 8 }}>
-              <button className={by === 'dentist' ? 'on' : ''} onClick={() => setBy('dentist')}>{t('byDentist')}</button>
-              <button className={by === 'chair' ? 'on' : ''} onClick={() => setBy('chair')}>{t('byChair')}</button>
+            {view === 'day' && (
+              <div className="seg" style={{ marginInlineStart: 8 }}>
+                <button className={by === 'dentist' ? 'on' : ''} onClick={() => setBy('dentist')}>{t('byDentist')}</button>
+                <button className={by === 'chair' ? 'on' : ''} onClick={() => setBy('chair')}>{t('byChair')}</button>
+              </div>
+            )}
+            <div className="seg" role="tablist" aria-label={t('view')}>
+              {(['day', 'week', 'list'] as const).map((v) => (
+                <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{t(`view_${v}` as Key)}</button>
+              ))}
             </div>
           </div>
-          <div className="tlw">
+          {view === 'week' && <WeekGrid start={weekStart(day)} appts={all} day={day} tz={tz} drag={drag} dragProps={dragProps}
+            onDay={(d) => { setDay(d); setView('day'); }} onOpen={setOpen}
+            />}
+          {view === 'list' && (visible.length === 0 ? null : (
+            <table className="tbl">
+              <thead><tr><th>{t('time')}</th><th>{t('patient')}</th><th>{t('dentist')}</th><th>{t('chair')}</th><th>{t('procedure')}</th><th>{t('status')}</th></tr></thead>
+              <tbody>{visible.map((a) => (
+                <tr key={a.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(a)}>
+                  <td className="num">{fmtTime(a.starts_at, locale, tz)}</td>
+                  <td><b>{a.patient_name}</b> <span className="muted small ltr">{a.record_no}</span></td>
+                  <td>{a.dentist_name}</td><td className="num">{a.chair}</td>
+                  <td><span className={`chip dot chip-${TONE[a.category] === 'amber' ? 'warning' : TONE[a.category] ?? 'sky'}`}>{(locale === 'ar' ? a.procedure_ar : a.procedure_en) ?? t(`cat_${a.category}` as Key)}</span></td>
+                  <td><span className="chip">{t(`st_${a.status}` as Key)}</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          ))}
+          {view === 'day' && <div className="tlw">
             <div className="tl" style={{ minWidth: 176 + hours.length * 104 }}>
               <div className="tl-axis">{hours.map((h) => <span key={h}>{hm(h)}</span>)}</div>
               {rows.map((row, ri) => {
@@ -144,7 +195,8 @@ export function SchedulePage() {
                       <span className="av sm">{by === 'chair' ? row.chair : row.title.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
                       <div><b>{row.title}</b>{row.sub && <span>{row.sub}</span>}</div>
                     </div>
-                    <div className="tl-track" style={{ ['--hours' as string]: hours.length }} onClick={(e) => clickTrack(e, row)}
+                    <div className={`tl-track ${drag ? 'droppable' : ''}`} style={{ ['--hours' as string]: hours.length }} onClick={(e) => clickTrack(e, row)}
+                      data-drop="row" data-key={row.key}
                       title={readOnly ? undefined : t('book')}>
                       {wh && row.dentist?.hours?.length ? offBlocks(wh, axisFrom, axisTo).map(([a, b]) => (
                         <div key={a} className="off" style={{ insetInlineStart: pct(a), width: pct(axisFrom + b - a) }} />
@@ -155,8 +207,9 @@ export function SchedulePage() {
                         const cls = a.status === 'completed' || a.status === 'no_show' ? 'done' : a.status === 'in_chair' ? 'now-ap' : a.status === 'arrived' ? 'arrived' : '';
                         const proc = (locale === 'ar' ? a.procedure_ar : a.procedure_en) ?? '';
                         return (
-                          <button key={a.id} className={`ap ${TONE[a.category] ?? 'sky'} ${cls}`}
-                            style={{ insetInlineStart: pct(s), width: `calc(${pct(axisFrom + e - s)} - 4px)` }} onClick={() => setOpen(a)}
+                          <button key={a.id} className={`ap ${TONE[a.category] ?? 'sky'} ${cls} ${drag?.id === a.id ? 'dragging' : ''}`}
+                            {...dragProps(a, (x) => x * (e - s))} data-movable={movable(a) || undefined}
+                            style={{ insetInlineStart: pct(s), width: `calc(${pct(axisFrom + e - s)} - 4px)` }} onClick={() => dragProps.wasDrag() || setOpen(a)}
                             aria-label={`${a.patient_name} ${fmtTime(a.starts_at, locale, tz)}`}>
                             <b>{a.reschedule_requested_at && <i className="ap-flag" title={t('rescheduleRequested')} />}{a.patient_name}</b>
                             <span>{a.source === 'online' && <>{t('online')} · </>}{fmtTime(a.starts_at, locale, tz)} · {by === 'chair' ? a.dentist_name : `${t('chair')} ${a.chair}`}</span>
@@ -169,11 +222,12 @@ export function SchedulePage() {
                 );
               })}
             </div>
-          </div>
-          {visible.length === 0 && <div className="empty">{t('noVisits')}</div>}
+          </div>}
+          {view === 'day' && !readOnly && visible.some(movable) && <p className="caption muted">{t('dragHint')}</p>}
+          {visible.length === 0 && view !== 'week' && <div className="empty">{t('noVisits')}</div>}
         </section>
 
-        <aside className="card stack" style={{ gridColumn: 'span 3', alignSelf: 'start' }}>
+        <aside className="card stack" style={{ gridColumn: view === 'week' ? 'span 12' : 'span 3', alignSelf: 'start' }}>
           <div className="row"><h2 className="card-t grow">{t('waiting')}</h2><span className="chip chip-blue">{queue.length}</span></div>
           {queue.length === 0 ? <div className="muted small">{t('noneWaiting')}</div> : (
             <div className="rows">{queue.map((q) => (
@@ -351,4 +405,96 @@ function DentistProfileDialog({ onClose, onSaved }: { onClose: () => void; onSav
       </form>
     </Dialog>
   );
+}
+
+/** Week view (FR-SCH-01): one column per day; drag a visit to another day to keep its time. */
+function WeekGrid({ start, appts, day, tz, drag, dragProps, onDay, onOpen }: {
+  start: string; appts: Appt[]; day: string; tz: string; drag: { id: string } | null; dragProps: DragProps;
+  onDay: (d: string) => void; onOpen: (a: Appt) => void;
+}) {
+  const { t, locale } = useApp();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const today = ymdIn(new Date(), tz);
+  return (
+    <div className="wk" role="grid">
+      {days.map((d) => {
+        const items = appts.filter((a) => ymdIn(new Date(a.starts_at), tz) === d);
+        const l = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`));
+        return (
+          <div key={d} role="gridcell" className={`wk-col ${d === today ? 'today' : ''} ${d === day ? 'sel' : ''} ${drag ? 'droppable' : ''}`}
+            data-drop="day" data-day={d}>
+            <button className="wk-h" onClick={() => onDay(d)}><b>{l}</b><span className="chip">{items.length}</span></button>
+            {items.map((a) => {
+              const cls = a.status === 'completed' || a.status === 'no_show' ? 'done' : a.status === 'in_chair' ? 'now-ap' : '';
+              return (
+                <button key={a.id} className={`wk-ap ap ${TONE[a.category] ?? 'sky'} ${cls} ${drag?.id === a.id ? 'dragging' : ''}`}
+                  {...dragProps(a, () => 0)} data-movable={dragProps.can(a) || undefined} onClick={() => dragProps.wasDrag() || onOpen(a)}>
+                  <span className="num">{fmtTime(a.starts_at, locale, tz)}</span>
+                  <b>{a.patient_name}</b>
+                  <span>{a.dentist_name}</span>
+                </button>
+              );
+            })}
+            {items.length === 0 && <span className="caption muted" style={{ textAlign: 'center', padding: 8 }}>{t('noVisitsShort')}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type DragProps = ReturnType<typeof usePointerDrag>;
+/**
+ * Moves a visit by pointer (mouse, pen or touch). The card follows the pointer; on release the
+ * drop target under it ([data-drop]) gets the visit. A press without movement stays a click.
+ */
+function usePointerDrag(
+  can: (a: Appt) => boolean,
+  onDrop: (a: Appt, grabMin: number, target: HTMLElement, clientX: number) => void,
+  onState: (d: { id: string; grabMin: number } | null) => void,
+) {
+  const justDragged = useRef(false);
+  const targetAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-drop]') ?? null;
+  const props = (a: Appt, grab: (fraction: number) => number) => (can(a) ? {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY;
+      const r = el.getBoundingClientRect();
+      let f = (x0 - r.left) / r.width;
+      if (document.documentElement.dir === 'rtl') f = 1 - f;
+      const grabMin = grab(Math.min(1, Math.max(0, f)));
+      let moved = false, over: HTMLElement | null = null;
+      // Listen on the window: the card itself stops taking pointer events while it follows the pointer.
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (!moved) {
+          if (Math.hypot(dx, dy) < 6) return;
+          moved = true; el.style.pointerEvents = 'none'; el.style.zIndex = '10';
+          onState({ id: a.id, grabMin });
+        }
+        ev.preventDefault();
+        el.style.transform = `translate(${dx}px, ${dy}px)`;
+        const t = targetAt(ev.clientX, ev.clientY);
+        if (t !== over) { over?.classList.remove('over'); t?.classList.add('over'); over = t; }
+      };
+      const finish = (ev: PointerEvent, drop: boolean) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        if (!moved) return;
+        justDragged.current = true; setTimeout(() => { justDragged.current = false; }, 0);
+        const t = drop ? targetAt(ev.clientX, ev.clientY) : null;
+        el.style.transform = ''; el.style.pointerEvents = ''; el.style.zIndex = '';
+        over?.classList.remove('over');
+        onState(null);
+        if (t) onDrop(a, grabMin, t, ev.clientX);
+      };
+      const onUp = (ev: PointerEvent) => finish(ev, true);
+      const onCancel = (ev: PointerEvent) => finish(ev, false);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    },
+  } : {});
+  return Object.assign(props, { wasDrag: () => justDragged.current, can });
 }
