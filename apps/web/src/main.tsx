@@ -1,6 +1,7 @@
+import { DEMO, demoBanner } from './demo-boot';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './styles.css';
 import { AppProvider, useApp } from './app-context';
 import { Shell } from './Shell';
@@ -36,7 +37,10 @@ import { InvoicePrintPage } from './pages/InvoicePrint';
 import { registerServiceWorker } from './offline';
 import { PatientApp } from './papp/PatientApp';
 
-registerServiceWorker();
+// The single-file demo has no server: no service worker, and routes live after # (file:// has no paths).
+if (!DEMO) registerServiceWorker();
+const Router = DEMO ? HashRouter : BrowserRouter;
+if (DEMO) demoBanner();
 
 function Routed() {
   const { me } = useApp();
@@ -120,8 +124,8 @@ function Routed() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <AppProvider><Routed /></AppProvider>
-    </BrowserRouter>
+    </Router>
   </StrictMode>,
 );

@@ -881,3 +881,7 @@ a.banner { text-decoration: none; }
 .dv-code { display: block; direction: ltr; text-align: left; background: var(--surface-200); border-radius: var(--radius-sm); padding: 8px 12px; margin-top: 6px; white-space: pre-wrap; word-break: break-all; font-size: 13px; }
 .ltr-tbl { direction: ltr; text-align: left; }
 .ltr-tbl td .caption { display: inline-block; margin-inline-end: 4px; }
+
+/* Single-file demo notice */
+.demo-bar { position: fixed; bottom: 12px; inset-inline-start: 50%; transform: translateX(50%); z-index: 1000; background: var(--ink); color: #fff; font-size: 12px; padding: 6px 14px; border-radius: var(--radius-full); box-shadow: var(--shadow-card); pointer-events: none; opacity: .9; max-width: 90vw; text-align: center; }
+[dir=ltr] .demo-bar { transform: translateX(-50%); }

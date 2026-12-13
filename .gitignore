@@ -8,3 +8,7 @@ coverage
 *.bundle
 holool-dental-src.zip
 apps/api/storage/
+dist-demo
+HOLOOL-Dental-demo.html
+screens
+holool-dental-src.zip

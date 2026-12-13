@@ -123,6 +123,8 @@ export const ERRORS_AR: Record<string, string> = {
   product_required: 'اختار المنتج اللي هيتطلب',
   invalid_product: 'المنتج ده مش متاح',
   bad_transition: 'الحالة دي مينفعش تيجي بعد الحالية',
+  demo_read_only: 'دي نسخة عرض بس، التعديلات مش بتتحفظ',
+  demo_missing: 'الصفحة دي مش ضمن نسخة العرض',
   invalid_redirect_uri: 'عنوان الرجوع ده مش مسجّل للتطبيق',
   invalid_scope: 'التطبيق طالب صلاحية مش مسموحله بيها',
   insufficient_scope: 'التطبيق ماخدش الصلاحية دي',
