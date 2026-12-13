@@ -1,7 +1,7 @@
 import { DEMO, demoBanner } from './demo-boot';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './styles.css';
 import { AppProvider, useApp } from './app-context';
 import { Shell } from './Shell';
@@ -39,7 +39,8 @@ import { PatientApp } from './papp/PatientApp';
 
 // The single-file demo has no server: no service worker, and routes live after # (file:// has no paths).
 if (!DEMO) registerServiceWorker();
-const Router = DEMO ? HashRouter : BrowserRouter;
+// A preview frame with no address at all (about:srcdoc) keeps routes in memory.
+const Router = !DEMO ? BrowserRouter : location.protocol === 'about:' ? MemoryRouter : HashRouter;
 if (DEMO) demoBanner();
 
 function Routed() {

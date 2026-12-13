@@ -6,6 +6,18 @@ import data from './demo-data.json';
 
 export const DEMO = true;
 
+// Previews that sandbox the page (no storage) get an in-memory store instead, so the demo still opens.
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  let ok = false;
+  try { window[name].setItem('holool.probe', '1'); window[name].removeItem('holool.probe'); ok = true; } catch { /* sandboxed */ }
+  if (!ok) {
+    const m = new Map<string, string>();
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, String(v)), removeItem: (k: string) => void m.delete(k),
+      clear: () => m.clear(), key: (i: number) => [...m.keys()][i] ?? null, get length() { return m.size; } };
+    Object.defineProperty(window, name, { value: store, configurable: true });
+  }
+}
+
 type Rec = { s: number; b: string };
 const rec = data.rec as Record<string, Rec>;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
