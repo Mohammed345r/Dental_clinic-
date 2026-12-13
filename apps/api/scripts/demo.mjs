@@ -102,7 +102,7 @@ await O('POST', `/clinic/plan-items/${pv.options[0].items[0].id}/complete`, {});
 await O('POST', '/clinic/shifts/open', { opening_float: 500 });
 await O('POST', `/clinic/patients/${mona}/receipts`, { payments: [{ method: 'cash', amount: 1000 }, { method: 'card', amount: 1500, reference: '4411' }] });
 // RCM-EINV: the clinic sends its invoices to the Egyptian Tax Authority as e-receipts (development authority without credentials).
-await O('PUT', '/clinic/settings/tax', { einvoice_enabled: true, eta: { seller: { rin: '512345678', name: 'عيادة هلول لطب الأسنان', branch_code: '0', activity_code: '8621', device_serial: 'POS-HOLOOL-01',
+await O('PUT', '/clinic/settings/tax', { einvoice_enabled: true, eta: { seller: { rin: '512345678', name: 'عيادة حلول لطب الأسنان', branch_code: '0', activity_code: '8621', device_serial: 'POS-HOLOOL-01',
   address: { governate: 'القاهرة', city: 'مدينة نصر', street: 'عباس العقاد', building: '14' } } } });
 await O('POST', `/clinic/patients/${mona}/invoices`, {});
 await O('POST', `/clinic/patients/${mona}/payment-links`, { amount: 750, note: 'مقدم التاج', send: 'whatsapp' });

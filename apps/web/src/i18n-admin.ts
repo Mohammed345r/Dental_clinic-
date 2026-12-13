@@ -1,6 +1,6 @@
 /** Copy for the HOLOOL platform admin console (FRD 3.1, 3.2, FR-SUB-06, FR-ROLE-05). */
 export const adminCopy = {
-  adminConsole: { ar: 'لوحة إدارة HOLOOL', en: 'HOLOOL admin' },
+  adminConsole: { ar: 'لوحة حلول', en: 'HOLOOL admin' },
   adminShort: { ar: 'الإدارة', en: 'Admin' },
   ad_search: { ar: 'دوّر باسم العيادة', en: 'Search by clinic name' },
   adminSignInLead: { ar: 'لفريق HOLOOL بس.', en: 'For the HOLOOL team only.' },

@@ -1,6 +1,6 @@
 /** Starter supplies catalog (OPS-MKT): HOLOOL in every currency, and two approved Egyptian distributors. Prices are per pack. */
 export const VENDORS = [
-  { key: 'holool', name_ar: 'هلول للمستلزمات', name_en: 'HOLOOL Supplies', kind: 'holool' as const, delivery_days: 2, fee: 75, min: 0 },
+  { key: 'holool', name_ar: 'حلول للمستلزمات', name_en: 'HOLOOL Supplies', kind: 'holool' as const, delivery_days: 2, fee: 75, min: 0 },
   { key: 'nile', name_ar: 'النيل للمستلزمات الطبية', name_en: 'Nile Dental Supply', kind: 'distributor' as const, delivery_days: 3, fee: 50, min: 1000, egpOnly: true },
   { key: 'delta', name_ar: 'دلتا ميديكال', name_en: 'Delta Medical', kind: 'distributor' as const, delivery_days: 1, fee: 100, min: 500, egpOnly: true },
 ];

@@ -1,7 +1,7 @@
 /** Supplies marketplace (OPS-MKT, GTM-SUPPLY) and the Admin's supplies console. */
 export const suppliesCopy = {
   supplies: { ar: 'طلب مستلزمات', en: 'Supplies' },
-  sp_sub: { ar: 'اطلب من هلول والموزعين المعتمدين، وتابع الطلب لحد ما يدخل المخزن.', en: 'Order from HOLOOL and approved distributors, and track it until it is in stock.' },
+  sp_sub: { ar: 'اطلب من حلول والموزعين المعتمدين، وتابع الطلب لحد ما يدخل المخزن.', en: 'Order from HOLOOL and approved distributors, and track it until it is in stock.' },
   sp_catalog: { ar: 'الكتالوج', en: 'Catalog' },
   sp_orders: { ar: 'الطلبات', en: 'Orders' },
   sp_auto: { ar: 'الطلب التلقائي والميزانية', en: 'Auto-reorder & budget' },
@@ -16,7 +16,7 @@ export const suppliesCopy = {
   sp_packs: { ar: 'عبوات', en: 'Packs' },
   sp_add: { ar: 'أضف', en: 'Add' },
   sp_inStock: { ar: 'مربوط بالمخزن', en: 'Linked to stock' },
-  sp_holool: { ar: 'هلول', en: 'HOLOOL' },
+  sp_holool: { ar: 'حلول', en: 'HOLOOL' },
   sp_distributor: { ar: 'موزّع معتمد', en: 'Approved distributor' },
   sp_days: { ar: 'توصيل خلال {n} يوم', en: 'Delivery in {n} days' },
   sp_minOrder: { ar: 'أقل طلب {m}', en: 'Minimum order {m}' },
@@ -69,7 +69,7 @@ export const suppliesCopy = {
   sp_ev_received: { ar: 'دخل المخزن', en: 'Received into stock' },
   sp_ev_cancelled: { ar: 'اتلغى', en: 'Cancelled' },
   sp_system: { ar: 'تلقائي', en: 'Automatic' },
-  sp_logistics: { ar: 'لوجستيات هلول', en: 'HOLOOL logistics' },
+  sp_logistics: { ar: 'لوجستيات حلول', en: 'HOLOOL logistics' },
   sp_budget: { ar: 'ميزانية الشهر', en: 'Monthly budget' },
   sp_noBudget: { ar: 'من غير حد', en: 'No limit' },
   sp_spent: { ar: 'اتصرف الشهر ده', en: 'Spent this month' },

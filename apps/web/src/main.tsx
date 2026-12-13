@@ -1,5 +1,5 @@
-import { DEMO, demoBanner } from './demo-boot';
-import { StrictMode } from 'react';
+import { DEMO, demoBanner, demoRecordedOn, demoScreens, demoSession, type Screen } from './demo-boot';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './styles.css';
@@ -36,6 +36,9 @@ import { PrintPage } from './pages/Print';
 import { InvoicePrintPage } from './pages/InvoicePrint';
 import { registerServiceWorker } from './offline';
 import { PatientApp } from './papp/PatientApp';
+import { psession } from './papp/api';
+import { session } from './api';
+import { Icon } from './icons';
 
 // The single-file demo has no server: no service worker, and routes live after # (file:// has no paths).
 if (!DEMO) registerServiceWorker();
@@ -123,10 +126,38 @@ function Routed() {
   );
 }
 
+/** The single-file demo: four screens, each with its own sign-in, switched from a bar at the top. */
+function DemoRoot() {
+  const [at, setAt] = useState<{ screen: Screen; n: number }>({ screen: 'clinic', n: 0 });
+  const ar = (localStorage.getItem('holool.locale') ?? 'ar') === 'ar';
+  function go(screen: Screen) {
+    const s = demoSession(screen);
+    session.setToken(s.token); session.setBranch(s.branch); psession.set(s.ptoken);
+    const route = demoScreens.find((x) => x.id === screen)!.route;
+    if (Router === HashRouter) history.replaceState(null, '', '#' + route);
+    setAt({ screen, n: at.n + 1 });
+    window.scrollTo(0, 0);
+  }
+  const route = demoScreens.find((x) => x.id === at.screen)!.route;
+  return (
+    <>
+      <div className="demo-switch" role="tablist" aria-label="HOLOOL Dental demo">
+        {demoScreens.map((x) => (
+          <button key={x.id} role="tab" aria-selected={at.screen === x.id} className={at.screen === x.id ? 'on' : ''} onClick={() => go(x.id)}>
+            <Icon name={x.icon} size="sm" />{ar ? x.ar : x.en}
+          </button>
+        ))}
+        <span className="demo-note" title={ar ? 'التعديلات مش بتتحفظ' : 'Changes are not saved'}>{ar ? `نسخة عرض · ${demoRecordedOn}` : `Demo · ${demoRecordedOn}`}</span>
+      </div>
+      {Router === MemoryRouter
+        ? <MemoryRouter key={at.n} initialEntries={[route]}><AppProvider><Routed /></AppProvider></MemoryRouter>
+        : <HashRouter key={at.n}><AppProvider><Routed /></AppProvider></HashRouter>}
+    </>
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Router>
-      <AppProvider><Routed /></AppProvider>
-    </Router>
+    {DEMO ? <DemoRoot /> : <Router><AppProvider><Routed /></AppProvider></Router>}
   </StrictMode>,
 );

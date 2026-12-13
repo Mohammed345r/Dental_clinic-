@@ -48,7 +48,7 @@ export function AdminApp() {
   return (
     <div className="app">
       <aside className="rail" aria-label={t('adminConsole')}>
-        <span className="logo"><LogoMark /><span>HOLOOL</span><span className="chip chip-blue">{t('adminShort')}</span></span>
+        <span className="logo"><LogoMark /><span>{locale === 'ar' ? 'حلول' : 'HOLOOL'}</span><span className="chip chip-blue">{t('adminShort')}</span></span>
         <nav style={{ display: 'contents' }}>
           {nav.map(([to, label, icon]) => (
             <NavLink key={to} to={`/admin/${to}`} className={({ isActive }) => `nv ${isActive ? 'active' : ''}`}><Icon name={icon} />{t(label)}</NavLink>

@@ -1,7 +1,7 @@
 /** App marketplace, OAuth consent, developer docs (PLT-API, FR-API-01/02) and the Admin's app registry. */
 export const appsCopy = {
   apps: { ar: 'التطبيقات المربوطة', en: 'Connected apps' },
-  ap_sub: { ar: 'برامج معتمدة من هلول تقدر تقرا أو تكتب بيانات العيادة بإذنك. إنت اللي بتحدد تشوف إيه، وتقدر تشيلها في أي وقت.', en: 'HOLOOL-certified software that reads or writes clinic data with your permission. You choose what each sees and can remove it any time.' },
+  ap_sub: { ar: 'برامج معتمدة من حلول تقدر تقرا أو تكتب بيانات العيادة بإذنك. إنت اللي بتحدد تشوف إيه، وتقدر تشيلها في أي وقت.', en: 'HOLOOL-certified software that reads or writes clinic data with your permission. You choose what each sees and can remove it any time.' },
   ap_market: { ar: 'سوق التطبيقات', en: 'Marketplace' },
   ap_installed: { ar: 'المتركّبة عندك', en: 'Installed' },
   ap_none: { ar: 'مفيش تطبيقات متركّبة لسه. اختار من سوق التطبيقات.', en: 'No apps installed yet. Pick one from the marketplace.' },
@@ -9,7 +9,7 @@ export const appsCopy = {
   ap_install: { ar: 'ركّب', en: 'Install' },
   ap_isInstalled: { ar: 'متركّب', en: 'Installed' },
   ap_by: { ar: 'من', en: 'by' },
-  ap_certified: { ar: 'معتمد من هلول', en: 'HOLOOL certified' },
+  ap_certified: { ar: 'معتمد من حلول', en: 'HOLOOL certified' },
   ap_reaches: { ar: 'يقدر يوصل لـ', en: 'Can reach' },
   ap_webhooks: { ar: 'بيستقبل إشعارات لحظية', en: 'Receives live events' },
   ap_installedBy: { ar: 'ركّبه', en: 'Installed by' },
@@ -22,7 +22,7 @@ export const appsCopy = {
   ap_remove: { ar: 'شيل التطبيق', en: 'Remove app' },
   ap_removeQ: { ar: 'هيتقفل وصول التطبيق ده فورًا وكل مفاتيحه هتبطل. متأكد؟', en: 'The app loses access at once and every token it holds stops working. Remove it?' },
   ap_removed: { ar: 'اتشال التطبيق', en: 'App removed' },
-  ap_suspended: { ar: 'موقوف من هلول', en: 'Suspended by HOLOOL' },
+  ap_suspended: { ar: 'موقوف من حلول', en: 'Suspended by HOLOOL' },
   ap_deliveries: { ar: 'الإشعارات المبعوتة', en: 'Events sent' },
   ap_event: { ar: 'الحدث', en: 'Event' },
   ap_attempts: { ar: 'محاولات', en: 'Attempts' },
@@ -58,8 +58,8 @@ export const appsCopy = {
   apc_lab: { ar: 'معامل', en: 'Lab' },
   apc_other: { ar: 'تاني', en: 'Other' },
   // Developers
-  dv_title: { ar: 'الـ API المفتوح لهلول دنتال', en: 'HOLOOL Dental open API' },
-  dv_lead: { ar: 'ابني تطبيق يشتغل مع العيادات اللي بتستخدم هلول. التطبيق بيتسجّل ويتعتمد من هلول، وصاحب العيادة هو اللي بيوافق على الصلاحيات.', en: 'Build an app that works with clinics on HOLOOL. Apps are registered and certified by HOLOOL; the clinic owner approves what each app can reach.' },
+  dv_title: { ar: 'الـ API المفتوح لحلول دنتال', en: 'HOLOOL Dental open API' },
+  dv_lead: { ar: 'ابني تطبيق يشتغل مع العيادات اللي بتستخدم حلول. التطبيق بيتسجّل ويتعتمد من حلول، وصاحب العيادة هو اللي بيوافق على الصلاحيات.', en: 'Build an app that works with clinics on HOLOOL. Apps are registered and certified by HOLOOL; the clinic owner approves what each app can reach.' },
   dv_flow: { ar: 'خطوات الربط (OAuth 2.0)', en: 'Connecting (OAuth 2.0)' },
   dv_step1: { ar: 'ابعت صاحب العيادة على', en: 'Send the clinic owner to' },
   dv_step2: { ar: 'بعد الموافقة بنرجّعه على عنوانك ومعاه code صالح 10 دقايق.', en: 'After they allow, we return them to your address with a code valid for 10 minutes.' },
@@ -71,7 +71,7 @@ export const appsCopy = {
   dv_sign: { ar: 'كل إشعار عليه توقيع في الهيدر ده، بسر الإشعارات بتاع تطبيقك (HMAC-SHA256 لـ «t.body»). رد بـ 2xx، وإلا هنعيد المحاولة لحد 8 مرات.', en: 'Every event is signed in this header with your app\'s webhook secret (HMAC-SHA256 of "t.body"). Answer 2xx, or we retry up to 8 times.' },
   dv_limits: { ar: 'الحد: 600 طلب في الدقيقة لكل مفتاح.', en: 'Limit: 600 requests a minute per token.' },
   dv_spec: { ar: 'ملف OpenAPI', en: 'OpenAPI file' },
-  dv_register: { ar: 'عشان تسجّل تطبيق كلّم فريق هلول.', en: 'To register an app, contact the HOLOOL team.' },
+  dv_register: { ar: 'عشان تسجّل تطبيق كلّم فريق حلول.', en: 'To register an app, contact the HOLOOL team.' },
   // Admin
   ad_apps: { ar: 'تطبيقات الـ API', en: 'API apps' },
   aa_sub: { ar: 'سجّل تطبيقات المطورين واعتمدها. التطبيق مش بيظهر للعيادات غير بعد الاعتماد.', en: 'Register and certify developers\' apps. Clinics only see an app once it is certified.' },
